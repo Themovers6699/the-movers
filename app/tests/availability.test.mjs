@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {shortTime,dayLines} from '../src/availability.ts';
+test('Arrival times are abbreviated A/P',()=>{assert.equal(shortTime('08:00:00'),'8A');assert.equal(shortTime('12:00'),'12P');assert.equal(shortTime('13:30'),'1:30P');assert.equal(shortTime('00:15'),'12:15A');assert.equal(shortTime(null),'TBD')});
+test('Each booked job is one line: movers and earliest arrival, earliest first',()=>{assert.deepEqual(dayLines([{id:'a',move_date:'2026-12-21',crew_size:2,arrival_time:'12:00:00'},{id:'b',move_date:'2026-12-21',crew_size:3,arrival_time:'08:00:00'},{id:'c',move_date:'2026-12-21',crew_size:4,arrival_time:null}]),['3M-8A','2M-12P','4M-TBD'])});

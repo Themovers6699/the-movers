@@ -191,3 +191,25 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .complaint blockquote{margin:8px 0 12px;padding:10px 14px;background:#f5f7f9;border-radius:6px;white-space:pre-wrap;line-height:1.5}
 .problemform{display:grid;gap:12px}
 .problemform textarea{width:100%;font-family:inherit;font-size:1rem;line-height:1.45}
+/* Move date picker with bookings */
+.datepicker{position:relative}
+.datepicker .pair{display:flex;gap:8px;align-items:stretch}
+.datefield{flex:1;text-align:left;background:white;border:1px solid #cfd8df;border-radius:8px;padding:10px 12px;font:inherit;cursor:pointer;color:inherit}
+.datefield:hover{border-color:#dba931}
+.datetyped{width:150px}
+.datepop{position:absolute;z-index:40;top:calc(100% + 6px);left:0;width:min(620px,92vw);background:white;border:1px solid #dce4e9;border-radius:12px;box-shadow:0 14px 40px rgba(20,40,60,.18);padding:14px}
+.datehead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.datehead b{font-size:1.05rem}
+.dategrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dategrid .dow{font-size:.72rem;font-weight:bold;color:#55758a;text-align:center;padding:2px 0}
+.dateday{min-height:64px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:4px 5px;border:1px solid #e6ecf0;border-radius:6px;background:#fbfcfd;cursor:pointer;font:inherit;text-align:left;color:inherit}
+.dateday:hover{border-color:#dba931;background:#fffbf0}
+.dateday.busy{background:#f3f7fb}
+.dateday.today{border-color:#1a3041}
+.dateday.selected{background:#dba931;border-color:#dba931}
+.dateday.past{opacity:.5}
+.daynum{font-weight:bold;font-size:.85rem}
+.dayjob{font-size:.72rem;line-height:1.25;font-weight:600;color:#1a3041;white-space:nowrap}
+.daymore{font-size:.68rem;color:#55758a}
+.datefoot{margin:8px 0 4px;font-size:.8rem}
+@media (max-width:560px){.dateday{min-height:54px;padding:3px}.dayjob{font-size:.64rem}.datetyped{width:120px}}

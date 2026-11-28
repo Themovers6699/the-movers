@@ -4,7 +4,7 @@ import {errorText} from './access';
 import type {Detail} from './CrewJob';
 import {money,hhmm} from './workorder';
 
-const PAGES:[string,string][]=[['proposal','Proposal'],['liability','Carrier’s Liability'],['limitation','Limitation of Liability'],['order','Order for Service'],['movers','The Movers'],['delivery','Delivery Receipt']];
+const PAGES:[string,string][]=[['proposal','Proposal'],['liability','Carrier’s Liability'],['limitation','Terms & Conditions'],['order','Order for Service'],['movers','The Movers'],['delivery','Delivery Receipt']];
 const stamp=(t:string)=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
 const methodName=(m:string)=>({cash:'Cash',card:'Card',zelle:'Zelle',check:'Check',square:'Square'} as Record<string,string>)[m]??m;
 

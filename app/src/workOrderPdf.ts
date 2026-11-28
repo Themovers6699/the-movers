@@ -60,16 +60,17 @@ export async function buildWorkOrderPdf(d:Detail):Promise<Blob>{
  const storedText=(key:string)=>sig(key)?.page_text;
  const section=(key:string,title:string,fallback:string,customerLabel:string,withMovers:boolean)=>{const s=sig(key);
   text(title,M,10,true);text(storedText(key)??fallback,M,8.5);y+=4;
-  sigRow(customerLabel,s,key==='liability'?'Customer initials':'Customer');if(withMovers)sigRow('The Movers',movers,'Crew leader');rule()};
+  sigRow(customerLabel,s,key==='liability'||key==='limitation'?'Customer initials':'Customer');if(withMovers)sigRow('The Movers',movers,'Crew leader');rule()};
  const pg=(k:string)=>pages.find(p=>p.key===k)?.text??'';
  section('proposal','PROPOSAL',pg('proposal'),'Customer',true);
  section('liability',"CARRIER'S LIABILITY",`${pg('liability')}\n\nTYPE OF PROPOSAL PROVIDED: ${PROPOSAL_TYPES.find(p=>p[0]===d.proposal_type)?.[1]??'-'}`,'Customer',false);
+ // Receipt of the Limitation of Liability PDF (emailed with the Written Proposal). Work orders signed before
+ // 2026-11-28 stored the full Limitation text here, and that saved text is printed as it was signed.
+ section('limitation','TERMS & CONDITIONS',pg('limitation'),'Customer',false);
  section('order','ORDER FOR SERVICE (at origin)',pg('order'),'Customer - At Origin',true);
  section('delivery','DELIVERY RECEIPT (at destination)',DELIVERY.text,'Customer - At Destination',true);
  text(`SPECIAL NOTES: ${d.special_notes||'None'}`,M,9,true);rule();
 
- // Page 2: limitation of liability
- doc.addPage();y=44;text(storedText('limitation')??pg('limitation'),M,8.5);y+=6;sigRow('Customer initials',sig('limitation'),'Customer');
  text(`Generated ${dt(new Date().toISOString())} by The Movers app. Signatures were captured on the crew leader's device.`,M,7);
  return doc.output('blob');
 }

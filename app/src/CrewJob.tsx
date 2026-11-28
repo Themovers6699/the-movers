@@ -96,7 +96,7 @@ function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<str
    <div className="pagerdots">{pages.map((p,i)=><button type="button" key={p.key} aria-label={`Page ${i+1}: ${p.title}`} aria-current={i===idx} className={'pagerdot'+(d.signatures?.some(s=>s.page===p.key)?' done':'')+(i===idx?' current':'')} onClick={()=>setIdx(i)}>{d.signatures?.some(s=>s.page===p.key)?'✓':i+1}</button>)}</div>
    <button type="button" className="secondary pagerbtn" aria-label="Next page" disabled={idx===pages.length-1} onClick={()=>setIdx(i=>i+1)}>›</button></div>
   <h3>Page {idx+1} of {pages.length} · {page.title}</h3>
-  <div className={'contracttext'+(page.key==='limitation'?' long':'')}>{page.text}</div>
+  <div className="contracttext">{page.text}</div>
   {page.key==='liability'&&<div className="field"><span className="fieldlabel">Type of proposal provided</span><div className="miniswitch" role="group" aria-label="Type of proposal">{PROPOSAL_TYPES.map(([v,l])=><button type="button" key={v} className="yes" aria-pressed={ptype===v} disabled={!!sig&&!again} onClick={()=>setPtype(v)}>{l}</button>)}</div></div>}
   {sig&&!again?<div className="signedbox"><img src={sig.image} alt={`${sig.mark} of ${sig.signer_name}`}/><p>✓ {sig.mark==='initials'?'Initialed':'Signed'} by <b>{sig.signer_name}</b> · {stamp(sig.signed_at)}</p>
     {canSign&&d.status==='booked'&&<button type="button" className="secondary" onClick={()=>{setAgain(true);setPadKey(k=>k+1)}}>Sign again</button>}</div>

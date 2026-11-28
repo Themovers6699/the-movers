@@ -3,7 +3,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 // Customer emails, in the owner's own format (owner's sample 2026-11-27):
 //  * estimate  -> short "Moving Estimate": banner, name, date/window, addresses, pricing, signature.
 //  * booked    -> full "Written Proposal": the same plus the *** terms (company_settings.proposal_terms), an
-//                 "I agree" link, and the TxDMV Rights & Responsibilities PDF attached. A copy of exactly what was
+//                 "I agree" link, and two PDFs attached (TxDMV Rights & Responsibilities, Limitation of Liability). A copy of exactly what was
 //                 sent is kept in job_proposals so the customer's agreement can be proven later.
 //  * completed -> "Thank you": a "Click to message us directly" button first, then review links (Google, Facebook, Yelp,
 //                 BBB) shown to everyone (no review gating). Skipped for customers who opted out.
@@ -61,6 +61,11 @@ export const REVIEW_LINKS:[string,string][]=[
  ['Yelp','https://www.yelp.com/biz/the-movers-plano?osq=the+movers&override_cta=Get+pricing+%26+availability'],
  ['BBB','https://writeyour.review/3X7jWr2']];
 const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg','The Movers: Let’s get you moving'],proposal:['brand/email-proposal.jpg','The Movers: Time to move!'],review:['brand/email-review.jpg','Thanks for moving with The Movers!']};
+/** PDFs attached to every Written Proposal. The Limitation of Liability is page 2 of the paper contract (owner,
+ *  2026-11-28); the crew's work order only asks the customer to initial that they received it. */
+export const PROPOSAL_PDFS=[
+ {path:'docs/rights-and-responsibilities.pdf',filename:'rights&responsibilities.pdf',label:'Rights & Responsibilities'},
+ {path:'docs/limitation-of-liability.pdf',filename:'The-Movers-Limitation-of-Liability.pdf',label:'Limitation of Liability'}];
 const office=()=>env('OFFICE_EMAIL')||env('CUSTOMER_REPLY_TO')||'move@themoverz.com';
 
 /** The email body as paragraphs with **bold** marks (the proposal's copy is also shown on the agreement page). */
@@ -84,6 +89,7 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
  else{const sc=Number(job.service_charge_cents??0);
   p.push(`This move should be completed by a **${job.crew_size}-MAN** crew @ **${dollars(job.hourly_rate_cents)}/HR**${sc>0?` plus a **${dollars(sc)} SERVICE CHARGE**`:''}. A **${hours(job.minimum_minutes)}-HOUR** minimum is required, any additional time will be billed in **${job.billing_increment_minutes}-MINUTE** increments. ${dep}`)}
  if(lines.length)p.push(`**ADDITIONAL ITEMS-** ${lines.map(l=>`${Number(l.quantity)} ${l.name.toUpperCase()} (${dollars(l.total_cents)})`).join(', ')}`);
+ if(kind==='proposal')p.push('**ATTACHED-** The TX DMV "Rights and Responsibilities" pamphlet and our **HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY** (Terms & Conditions). Please read both. On moving day you will be asked to initial that you received them.');
  return {kind,updated,paragraphs:p,terms:kind==='proposal'?terms.replace(/\r/g,'').split('\n').map(t=>t.trim()):[]};
 }
 
@@ -160,10 +166,12 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
 
  let agreeUrl:string|null=null,problemUrl:string|null=null,proposalId:string|null=null,linkHash:string|null=null,attachments:{filename:string;content:string}[]|undefined;
  if(kind==='proposal'){
-  const pdf=await fetch(site+'docs/rights-and-responsibilities.pdf',{signal:AbortSignal.timeout(15000)}).catch(()=>null);
-  const bytes=pdf?.ok?new Uint8Array(await pdf.arrayBuffer()):null;
-  if(!bytes||bytes.length<1000||bytes.length>10_000_000)return {status:502,body:{error:'Could not load the Rights & Responsibilities PDF to attach. Nothing was sent; try again.'}};
-  attachments=[{filename:'rights&responsibilities.pdf',content:b64(bytes)}];
+  attachments=[];
+  for(const d of PROPOSAL_PDFS){
+   const pdf=await fetch(site+d.path,{signal:AbortSignal.timeout(15000)}).catch(()=>null);
+   const bytes=pdf?.ok?new Uint8Array(await pdf.arrayBuffer()):null;
+   if(!bytes||bytes.length<1000||bytes.length>10_000_000)return {status:502,body:{error:`Could not load the ${d.label} PDF to attach. Nothing was sent; try again.`}};
+   attachments.push({filename:d.filename,content:b64(bytes)})}
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));agreeUrl=site+'?agree='+token;
   const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content,to_email:to,sent_by:sentBy}).select('id').single();
   if(ins.error||!ins.data)return {status:500,body:{error:'Could not save the proposal. Nothing was sent.'}};

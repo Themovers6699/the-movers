@@ -16,40 +16,11 @@ export function quoteLine(q:Quote){
   :`Your quote: ${q.crew_size} movers at ${money(q.hourly_rate_cents)} per hour plus a ${money(q.service_charge_cents)} service charge. ${q.minimum_minutes/60}-hour minimum, then billed in ${q.billing_increment_minutes}-minute increments.`;
 }
 
-const LIMITATION=`HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY
-
-(1) Section 1 General Provisions
-(A) For the purposes of this subsection, the following terms will mean:
-(i) Household goods carrier-the motor carrier/mover contracted to transport a shipment of household goods.
-(ii) Shipper-the owner of the household goods shipment or his representative.
-(B) Changes to the moving service contract are not valid unless agreed to in writing by the household goods carrier and the shipper.
-(C) Household goods carriers will transport shipments with reasonable dispatch. Reasonable dispatch requires the transportation of a shipment within the agreed period of time shown on the moving services contract, except when circumstances beyond the carrier’s control, force majeure, prevent or delay transportation.
-(D) Moving services contracts must comply with all other applicable laws of the State of Texas.
-
-(2) Section 2 Cargo Liability Provisions
-(A) The household goods carrier is liable for any loss or damage to the shipment, except as listed in Subparagraphs (B), and (C).
-(B) The household goods carrier is not responsible for loss, damage, or delay due to acts of God, acts of civil authorities; defects in the shipment, a riot, a strike, or an act or default of the shipper.
-(C) The household goods carrier is not liable for loss or damage caused by dangerous or explosive goods unless the shipper notifies the carrier, in writing, of the nature of the goods and the carrier agrees, in writing, to the transportation of these goods.
-
-(3) Section 3—Claims Provisions
-(A) Not responsible for washer or refrigerator assembly or disassembly with faulty water valves. We assume NO responsibility for items that have electrical adaptors or require the replacement of electrical cords on dryers.
-(B) A household goods carrier is not liable for any claim that is not filed within 90 days of the delivery of the shipment to the final destination. A household goods carrier is not liable for any claim that is not filed within 90 days after a reasonable time for delivery has elapsed for shipments that were not delivered.
-(C) Walls, floors, and ceiling damages are limited to a maximum reimbursement of $50.00.
-(D) Not responsible for items previously repaired or items that are cracked, bent or damaged before our arrival.
-(E) Not responsible for water damage caused by refrigerators, washers, water coolers or other items that may contain water.
-(F) Not responsible for valuables such as jewelry, guns or collectables.
-
-(4) Section 4 Payment Provisions
-The shipper must pay the freight charges upon delivery unless the shipper and household goods carrier agree otherwise.
-
-(5) Section 5 Provisions for Shipments Not Delivered
-(A) A household goods carrier may place a shipment of household goods into storage if the shipper is not available for delivery of the goods as scheduled.
-(B) The cost of such storage is the responsibility of the shipper of the household goods.
-(C) A shipment of household goods placed in storage is subject to liens for storage, freight, and other lawful charges.
-(D) A household goods carrier must issue written notice of the storage of the household goods to the shipper at each address shown on the moving services contract within three days of placing the goods in storage.
-(E) If the shipper refuses to accept or does not claim the household goods within 15 days of the written notice of storage, the household goods carrier may begin the process of selling the goods at public sale, as prescribed in Transportation Code, Chapter 6.
-(F) A household goods carrier must give written notice of the public sale to the shipper at each address shown on the moving services contract.
-(G) The moving services contract does not prohibit the sale of the goods under any other lawful manner if the method set out in the contract cannot be reasonably accomplished.`;
+// The full HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY (page 2 of the paper form) is no longer shown on the phone
+// (owner, 2026-11-28): it is emailed as app/public/docs/limitation-of-liability.pdf with the Written Proposal, and the
+// customer initials this receipt page instead. The page key stays 'limitation' so saved signatures keep working.
+export const TERMS_TITLE='HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY';
+const TERMS_RECEIPT=`TERMS & CONDITIONS: I have electronically received the "${TERMS_TITLE}" (Terms & Conditions) as a PDF file attached to my "Written Proposal" email, and I have read and understand it.`;
 
 export type Page={key:PageKey;title:string;mark:'signature'|'initials';signer:'customer'|'movers';text:string};
 
@@ -64,8 +35,8 @@ I received the TX DMV “Rights and Responsibilities” pamphlet via a PDF file 
 
 ${q.pricing_model==='flat'?'I agree to accept this proposal with a flat rate quote.':'I agree to accept this proposal with an hourly rate quote and I do not require the estimated number of hours to complete this proposal.'}`},
   {key:'liability',title:'Carrier’s Liability',mark:'initials',signer:'customer',text:`CARRIER’S LIABILITY: A household goods carrier’s liability for loss or damages to any shipment is $.60 cents per pound per article unless the carrier and shipper agree, in writing, to a greater level of liability. This is not insurance.`},
-  {key:'limitation',title:'Limitation of Liability',mark:'initials',signer:'customer',text:LIMITATION},
-  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:`ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Limitation of Liability, which I have read and understand, were duly ordered by me. I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required. I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.`},
+  {key:'limitation',title:'Terms & Conditions',mark:'initials',signer:'customer',text:TERMS_RECEIPT},
+  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:`ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Household Good Carrier Limitation of Liability (Terms & Conditions) I received by email, which I have read and understand, were duly ordered by me. I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required. I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.`},
   {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Signed for ${COMPANY.name} by the crew leader. This signature is used on The Movers lines of this contract (Proposal, Order for Service and Delivery Receipt).`},
  ];
 }

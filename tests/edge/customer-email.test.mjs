@@ -10,21 +10,21 @@ let s;
 const baseJob={id:jobId,company_id:co,status:'booked',customer_id:'cust',customer_name:'Iris Faulk',move_date:'2026-11-30',arrival_time:'14:00:00',arrival_window_end:'15:00:00',pick_up_address:'8440 Grand Canyon Dr Plano, TX 75025',drop_off_address:'1210 W McDermott Dr Allen, TX 75013',crew_size:2,pricing_model:'hourly',hourly_rate_cents:11000,flat_rate_cents:null,service_charge_cents:12000,deposit_required_cents:5000,minimum_minutes:120,billing_increment_minutes:15};
 beforeEach(()=>{s={role:'owner',active:true,job:{...baseJob},customer:{first_name:'Iris',last_name:'Faulk',name:'Iris Faulk',email:'iris@example.test',phone:'+14695550101'},
  stops:[{position:1,kind:'pickup',address:'8440 Grand Canyon Dr Plano, TX 75025',unit:null},{position:2,kind:'dropoff',address:'1210 W McDermott Dr Allen, TX 75013',unit:null}],
- lines:[],sends:[],deleted:[],inserted:{},links:[],due:[],recentComplaints:0,rpcs:[],resendOk:true,pdfOk:true};env.RESEND_API_KEY='re_test_only'});
+ lines:[],sends:[],deleted:[],inserted:{},links:[],due:[],recentComplaints:0,rpcs:[],resendOk:true,pdfOk:true,assigned:false,docs:[]};env.RESEND_API_KEY='re_test_only'});
 const rows=t=>(s.inserted[t]??=[]);
 function builder(table){const st={op:'select',row:null,f:{},head:false};
  const many=()=>{if(st.op==='insert'){rows(table).push(st.row);if(table==='customer_feedback_links')s.links.push(st.row);return {error:null}}
   if(st.op==='delete'){s.deleted.push(st.f.id??st.f.token_hash);return {error:null}}
   if(st.head)return {count:s.recentComplaints,error:null};
-  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:[],error:null}};
+  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
    case 'company_settings':return {data:{proposal_terms:TERMS},error:null};
    case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}}
   return {data:null,error:null}};
- const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},insert(r){st.op='insert';st.row=r;return b},delete(){st.op='delete';return b},
+ const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
-globalThis.__emailCreateClient=()=>({auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
+globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
  rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='configure_review_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
  if(String(url).endsWith('/docs/rights-and-responsibilities.pdf'))return s.pdfOk?new Response(new Uint8Array(5000).fill(37)):new Response('missing',{status:404});
@@ -75,3 +75,11 @@ test('Automatic run: only with the scheduler secret; sends each due thank-you em
  const r=await auto({'x-movers-cron':'cron-secret'});assert.deepEqual(await r.json(),{ok:true,sent:1,failed:0});const l=rows('customer_emails')[0];assert.deepEqual([l.kind,l.reason,l.sent_by],['review','auto_24h',null]);assert.ok(s.sends[0].body.html.includes(SITE+'/?problem='))});
 test('Turning the automatic emails on is office-only and registers this function and site',async()=>{s.role='crew_leader';assert.equal((await call({mode:'schedule',enabled:true})).status,403);s.role='owner';const r=await call({mode:'schedule',enabled:true});assert.equal(r.status,200);
  const [,a]=s.rpcs.find(x=>x[0]==='configure_review_schedule');assert.deepEqual(a,{target_company:co,enabled:true,function_url:'https://example.supabase.co/functions/v1/movers-customer-email',site:SITE+'/'})});
+const workOrder=()=>call({mode:'work_order',reason:undefined});
+test('Signed work order: the job’s crew leader or the office emails the saved PDF to the customer',async()=>{s.job.status='completed';s.docs=[{object_path:'co/job/user/work-order.pdf'}];
+ s.role='mover';assert.equal((await workOrder()).status,403);s.role='crew_leader';s.assigned=false;assert.equal((await workOrder()).status,403,'not their job');s.assigned=true;
+ const r=await workOrder();assert.equal(r.status,200);const m=s.sends[0].body;assert.deepEqual(m.to,['iris@example.test']);assert.equal(m.reply_to,'move@themoverz.com');assert.match(m.subject,/Your signed work order – The Movers \(move 11\/30\/2026\)/);
+ assert.equal(m.attachments[0].filename,'The-Movers-work-order-11-30-2026.pdf');assert.ok(m.attachments[0].content.length>1000);assert.match(m.html,/Hi Iris,/);assert.equal(rows('customer_emails')[0].kind,'work_order');
+ s.role='owner';s.assigned=false;assert.equal((await workOrder()).status,200,'office can resend')});
+test('Work order email: nothing saved yet, or no customer email, gives a clear message',async()=>{s.role='owner';s.docs=[];let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Save the signed work order first/);
+ s.docs=[{object_path:'missing.pdf'}];assert.equal((await workOrder()).status,502);s.docs=[{object_path:'x.pdf'}];s.customer.email='';r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/no email address/);assert.equal(s.sends.length,0)});

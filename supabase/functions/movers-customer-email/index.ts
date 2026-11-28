@@ -184,6 +184,37 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
  return {status:200,body:{ok:true,to,subject:mail.subject,kind}};
 }
 
+/** Email of the signed work order (latest saved PDF) to the customer. */
+export function buildWorkOrderEmail(firstName:string,moveDate:string,site:string){
+ const subject=`Your signed work order – The Movers (move ${mdy(moveDate)})`;
+ const html=page(`<img src="${esc(site)}${BANNER.proposal[0]}" alt="The Movers" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">
+${P(`Hi ${esc(firstName)},`)}${P(`Thank you for moving with <b>THE MOVERS</b>! Attached is your signed work order for your move on <b>${esc(mdy(moveDate))}</b>, with the times, charges, payment and signatures. Please keep it for your records.`)}
+${P('Questions about your move or your bill? Just reply to this email or call us at <b>469-200-6699</b>.')}${P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')}${signature(site)}`);
+ const text=[`Hi ${firstName},`,'',`Thank you for moving with THE MOVERS! Attached is your signed work order for your move on ${mdy(moveDate)}. Please keep it for your records.`,'','Questions? Reply to this email or call 469-200-6699.','','The Movers · 469-200-6699 · www.themoverz.com'].join('\n');
+ return {subject,html,text};
+}
+
+async function sendWorkOrder(admin:Admin,resendKey:string,companyId:string,jobId:string,sentBy:string,site:string):Promise<Result>{
+ const jr=await admin.from('jobs').select('customer_id,customer_name,move_date').eq('company_id',companyId).eq('id',jobId).single();
+ if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
+ const cr=jr.data.customer_id?await admin.from('customers').select('first_name,name,email').eq('company_id',companyId).eq('id',jr.data.customer_id).single():{data:null};
+ const to=(cr.data?.email??'').trim();
+ if(!to)return {status:400,body:{error:'This customer has no email address.'}};
+ const dr=await admin.from('job_documents').select('object_path').eq('company_id',companyId).eq('job_id',jobId).eq('kind','work_order').order('created_at',{ascending:false}).limit(1);
+ const path=(dr.data??[])[0]?.object_path;
+ if(!path)return {status:400,body:{error:'Save the signed work order first.'}};
+ const file=await admin.storage.from('job-documents').download(path);
+ if(file.error||!file.data)return {status:502,body:{error:'Could not read the saved work order. Try again.'}};
+ const bytes=new Uint8Array(await file.data.arrayBuffer());
+ const mail=buildWorkOrderEmail(cr.data?.first_name||String(cr.data?.name??jr.data.customer_name).split(' ')[0],jr.data.move_date,site);
+ const sent=await resend(resendKey,{from:env('CUSTOMER_EMAIL_FROM')||'The Movers <move@themoverz.com>',to:[to],reply_to:env('CUSTOMER_REPLY_TO')||'move@themoverz.com',subject:mail.subject,html:mail.html,text:mail.text,
+  attachments:[{filename:`The-Movers-work-order-${mdy(jr.data.move_date).replace(/\//g,'-')}.pdf`,content:b64(bytes)}]});
+ const body=await sent.json().catch(()=>({}));
+ await admin.from('customer_emails').insert({company_id:companyId,job_id:jobId,customer_id:jr.data.customer_id,to_email:to,kind:'work_order',reason:'manual',subject:mail.subject,status:sent.ok?'sent':'failed',provider_id:body?.id??null,error:sent.ok?null:String(body?.message??sent.status).slice(0,500),sent_by:sentBy});
+ if(!sent.ok)return {status:502,body:{error:'The email could not be sent: '+(body?.message??'provider error')}};
+ return {status:200,body:{ok:true,to,subject:mail.subject}};
+}
+
 export async function handler(req:Request){
  const origin=req.headers.get('origin')??'';
  const headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS'};
@@ -243,6 +274,17 @@ export async function handler(req:Request){
   const userClient=createClient(url,publicKey,{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
   const verified=await userClient.auth.getUser(auth.slice(7));
   if(verified.error||!verified.data.user)return reply({error:'Your login expired. Sign in again.'},401);
+  // Signed work order PDF to the customer: the job's crew leader or the office.
+  if(data.mode==='work_order'){
+   if(!uuid(data.job_id))return reply({error:'Invalid job'},400);
+   const uid=verified.data.user.id;
+   const [mem,asg]=await Promise.all([admin.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',uid).single(),
+    admin.from('job_assignments').select('user_id').eq('company_id',data.company_id).eq('job_id',data.job_id).eq('user_id',uid)]);
+   const role=mem.data?.active?mem.data.role:'';
+   if(!(['owner','office_admin'].includes(role)||(role==='crew_leader'&&(asg.data??[]).length>0)))return reply({error:'Only the crew leader or the office can send the work order'},403);
+   const r=await sendWorkOrder(admin,resendKey,data.company_id,data.job_id,uid,siteOf(origin));
+   return reply(r.body,r.status);
+  }
   const me=await userClient.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',verified.data.user.id).single();
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 

@@ -387,4 +387,68 @@ await test('The problem page greets the customer by first name with only the lin
  assert.equal((await asUser(owner,'select message from public.job_complaints where id=$1',[id])).rows[0].message,'Scratched table');assert.equal((await asUser(lead,'select * from public.job_complaints')).rows.length,0);await assert.rejects(asAnon('select * from public.job_complaints'));
  await assert.rejects(asUser(lead,'select public.resolve_complaint($1,$2,$3)',[company,id,'x']),/Office access/);
  await asUser(owner,'select public.resolve_complaint($1,$2,$3)',[company,id,'Paid for the repair']);let k=(await db.query('select * from public.job_complaints where id=$1',[id])).rows[0];assert.deepEqual([k.status,k.resolution_note,k.resolved_by],['resolved','Paid for the repair',owner]);
- await asUser(owner,'select public.resolve_complaint($1,$2,null,true)',[company,id]);k=(await db.query('select * from public.job_complaints where id=$1',[id])).rows[0];assert.equal(k.status,'open');assert.equal(k.resolved_at,null)});console.log(checks.length+' database checks passed');await db.close();
+ await asUser(owner,'select public.resolve_complaint($1,$2,null,true)',[company,id]);k=(await db.query('select * from public.job_complaints where id=$1',[id])).rows[0];assert.equal(k.status,'open');assert.equal(k.resolved_at,null)});// ---- Phase 2B/2C: signed work order on the crew leader's phone
+await db.exec(await readFile(new URL('../../supabase/migrations/20261129000000_work_order.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261129000000_work_order.sql',import.meta.url),'utf8'));
+const wJob=uuid(950),PNG='data:image/png;base64,'+'A'.repeat(200),TXT='THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY.';
+await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,deposit_paid_cents)
+ VALUES('${wJob}','${company}','${customer}','Work Order','${todayCT}','08:00','1 A St','2 B St','residential','booked',2,'hourly',12000,10000,5000,5000);
+INSERT INTO public.job_assignments VALUES('${company}','${wJob}','${lead}','Leader'),('${company}','${wJob}','${crewMover}','Mo Mover');`);
+const sign=(user,page,mark,details={},job=wJob)=>asUser(user,'select public.sign_work_order($1,$2,$3,$4,$5,$6,$7,$8::jsonb) as id',[company,job,page,mark,page==='movers'?'Leader':'Customer A',PNG,TXT,JSON.stringify(details)]);
+const bill=async()=>(await asUser(lead,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d.bill;
+const ago=m=>new Date(Date.now()-m*60000).toISOString();
+await test('No signed contract, no job: the crew leader cannot start until pages 1-4 and The Movers are signed',async()=>{
+ await assert.rejects(asUser(lead,'select public.start_job($1,$2)',[company,wJob]),/Still needed: Proposal, Carrier's Liability, Limitation of Liability, Order for Service, The Movers signature/);
+ await assert.rejects(sign(crewMover,'proposal','signature'),/crew leader or the office/);
+ await assert.rejects(sign(lead,'liability','signature',{proposal_type:'binding'}),/initials/);
+ await assert.rejects(sign(lead,'liability','initials'),/type of proposal/);
+ await assert.rejects(sign(lead,'delivery','signature'),/after the job is finished/);
+ await assert.rejects(asUser(lead,'select public.sign_work_order($1,$2,$3,$4,$5,$6,$7)',[company,wJob,'proposal','signature','Customer A','',TXT]),/sign in the box/);
+ await sign(lead,'proposal','signature');await sign(lead,'liability','initials',{proposal_type:'not_to_exceed'});await sign(lead,'limitation','initials');
+ await assert.rejects(asUser(lead,'select public.start_job($1,$2)',[company,wJob]),/Still needed: Order for Service, The Movers signature/);
+ await sign(lead,'order','signature');await sign(lead,'movers','signature');await asUser(lead,'select public.start_job($1,$2)',[company,wJob]);
+ const j=await details(wJob);assert.equal(j.status,'in_progress');assert.equal(j.proposal_type,'not_to_exceed');
+ assert.equal((await asUser(lead,'select page_text from public.job_signatures where job_id=$1 and page=$2',[wJob,'proposal'])).rows[0].page_text,TXT,'the exact text signed is kept');
+ assert.equal((await asUser(crewMover,'select * from public.job_signatures where job_id=$1',[wJob])).rows.length,0,'movers cannot see signatures')});
+await test('The bill follows the actual time: breaks, 2-hour minimum and 15-minute increments; pause and resume',async()=>{
+ let b=(await asUser(lead,'select public.set_job_times($1,$2,$3,null,10) as b',[company,wJob,ago(187)])).rows[0].b;
+ assert.equal(b.worked_minutes,177);assert.equal(b.billed_minutes,180);assert.equal(Number(b.labor_cents),36000);assert.equal(Number(b.subtotal_cents),46000);assert.equal(Number(b.owed_cents),41000,'deposit paid comes off');
+ b=(await asUser(lead,'select public.set_job_times($1,$2,$3,null,0) as b',[company,wJob,ago(30)])).rows[0].b;assert.equal(b.billed_minutes,120,'minimum');
+ await asUser(lead,'select public.pause_job($1,$2)',[company,wJob]);await assert.rejects(asUser(lead,'select public.pause_job($1,$2)',[company,wJob]),/already paused/);
+ assert.ok((await details(wJob)).paused_at);await asUser(lead,'select public.pause_job($1,$2,true)',[company,wJob]);assert.equal((await details(wJob)).paused_at,null);
+ await assert.rejects(asUser(crewMover,'select public.pause_job($1,$2)',[company,wJob]),/crew leader or the office/);
+ await assert.rejects(asUser(lead,'select public.set_job_times($1,$2,$3,null,0)',[company,wJob,new Date(Date.now()+3600e3).toISOString()]),/future/);
+ await assert.rejects(asUser(lead,'select public.set_job_times($1,$2,$3,null,500)',[company,wJob,ago(60)]),/breaks are longer/)});
+await test('Crew leader adds packing materials with quantities and gives a discount of up to 20% with a reason',async()=>{
+ const item=(await asUser(owner,"select id,unit_price_cents from public.price_items where company_id=$1 and active order by sort_order limit 1",[company])).rows[0];
+ await asUser(lead,'select public.set_job_times($1,$2,$3,null,0)',[company,wJob,ago(180)]);
+ let b=(await asUser(lead,'select public.set_job_items($1,$2,$3::jsonb) as b',[company,wJob,JSON.stringify([{item_id:item.id,quantity:3}])])).rows[0].b;
+ assert.equal(Number(b.add_ons_cents),3*Number(item.unit_price_cents));await assert.rejects(asUser(crewMover,'select public.set_job_items($1,$2,$3::jsonb)',[company,wJob,'[]']));
+ const gross=Number(b.subtotal_cents);
+ await assert.rejects(asUser(lead,'select public.set_job_discount($1,$2,$3,$4)',[company,wJob,Math.floor(gross*0.2)+100,'Regular customer']),/up to 20%/);
+ await assert.rejects(asUser(lead,'select public.set_job_discount($1,$2,$3,$4)',[company,wJob,1000,'']),/reason/);
+ b=(await asUser(lead,'select public.set_job_discount($1,$2,$3,$4) as b',[company,wJob,Math.floor(gross*0.2),'Regular customer'])).rows[0].b;assert.equal(Number(b.subtotal_cents),gross-Math.floor(gross*0.2));
+ await asUser(lead,'select public.set_job_discount($1,$2,0,null)',[company,wJob])});
+await test('Delivery receipt after Finish; payment with 3% card fee and tip locks the job and saves the totals',async()=>{
+ await assert.rejects(asUser(lead,"select public.record_job_payment($1,$2,'cash',100)",[company,wJob]),/Finish the job/);
+ await asUser(lead,'select public.finish_job($1,$2)',[company,wJob]);await asUser(lead,'select public.set_job_times($1,$2,$3,$4,0)',[company,wJob,ago(185),ago(5)]);
+ await sign(lead,'delivery','signature',{special_notes:'Small scratch on the dresser, was there before'});assert.equal((await details(wJob)).special_notes,'Small scratch on the dresser, was there before');
+ const b=await bill();const bal=Number(b.balance_cents);assert.equal(b.billed_minutes,180);
+ await assert.rejects(asUser(lead,"select public.record_job_payment($1,$2,'card',$3,0,$4)",[company,wJob,bal,Math.round(bal*0.05)]),/3%/);
+ await assert.rejects(asUser(lead,"select public.record_job_payment($1,$2,'cash',$3,0,100)",[company,wJob,bal]),/card payments only/);
+ await assert.rejects(asUser(lead,"select public.record_job_payment($1,$2,'check',$3)",[company,wJob,bal]),/check number/);
+ await assert.rejects(asUser(lead,"select public.record_job_payment($1,$2,'cash',$3)",[company,wJob,bal+1]),/more than the balance/);
+ await assert.rejects(asUser(lead,'insert into public.payment_records(company_id,job_id,method,amount_cents,payment_date) values($1,$2,$3,100,current_date)',[company,wJob,'cash']),'only through record_job_payment');
+ const after=(await asUser(lead,"select public.record_job_payment($1,$2,'card',$3,2000,$4) as b",[company,wJob,bal,Math.round(bal*0.03)])).rows[0].b;
+ assert.equal(Number(after.balance_cents),0);assert.equal(Number(after.card_fee_cents),Math.round(bal*0.03));assert.equal(Number(after.tip_cents),2000);
+ const j=await details(wJob);assert.ok(j.locked_at);assert.equal(j.billed_minutes,180);assert.equal(Number(j.final_total_cents),Number(after.subtotal_cents));
+ await assert.rejects(asUser(lead,'select public.set_job_items($1,$2,$3::jsonb)',[company,wJob,'[]']),/locked/);await assert.rejects(asUser(lead,'select public.set_job_times($1,$2,$3,$4,0)',[company,wJob,ago(100),ago(5)]),/locked/);
+ await asUser(owner,'select public.set_job_times($1,$2,$3,$4,0)',[company,wJob,ago(185),ago(5)]);
+ const d=(await asUser(lead,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d;assert.equal(d.locked,true);assert.equal(d.payments.length,1);assert.equal(d.signatures.length,6);
+ for(const k of ['crew','quoted_total_cents','estimated_minutes'])assert.ok(!JSON.stringify(d).includes('"'+k+'"'),k+' removed');
+ const m=(await asUser(crewMover,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d;for(const k of ['bill','signatures','payments','pricing'])assert.equal(m[k],undefined,k)});
+await test('The signed work order PDF is filed on the job by the leader or office only',async()=>{
+ const ok=`${company}/${wJob}/${lead}/work-order.pdf`;await asUser(lead,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,ok]);
+ await assert.rejects(asUser(lead,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,`${company}/${wJob}/${owner}/x.pdf`]),/Invalid file location/);
+ await assert.rejects(asUser(crewMover,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,`${company}/${wJob}/${crewMover}/x.pdf`]),/crew leader or the office/);
+ assert.equal((await asUser(owner,'select object_path from public.job_documents where job_id=$1',[wJob])).rows[0].object_path,ok);assert.equal((await asUser(crewMover,'select * from public.job_documents')).rows.length,0)});await test('Only the office records the deposit already paid',async()=>{await assert.rejects(asUser(lead,'select public.set_deposit_paid($1,$2,$3)',[company,wJob,1000]),/Office access/);const b=(await asUser(owner,'select public.set_deposit_paid($1,$2,$3) as b',[company,wJob,5000])).rows[0].b;assert.equal(Number(b.deposit_paid_cents),5000)});console.log(checks.length+' database checks passed');await db.close();

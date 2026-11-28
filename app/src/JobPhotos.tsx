@@ -3,7 +3,11 @@ import {supabase} from './supabase';
 import {errorText} from './access';
 import {fitWithin} from './crew';
 
-type Photo={id:string;object_path:string;category:string;caption:string|null;created_at:string;url?:string};
+type Photo={id:string;object_path:string;category:string;caption:string|null;created_at:string;taken_at:string|null;latitude:number|null;longitude:number|null;url?:string};
+/** Where the phone is now (asks permission once); null if refused, unavailable or slow. */
+const here=()=>new Promise<GeolocationPosition|null>(ok=>{if(!('geolocation' in navigator))return ok(null);navigator.geolocation.getCurrentPosition(p=>ok(p),()=>ok(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})});
+const when=(t:string)=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const mapLink=(p:Photo)=>p.latitude!=null&&p.longitude!=null?`https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`:null;
 const CATEGORIES:[string,string][]=[['before','Before'],['after','After'],['damage','Damage'],['other','Other']];
 
 /** Shrink a phone photo to max 1600 px JPEG before upload (faster on mobile data, smaller storage). */
@@ -19,17 +23,18 @@ export default function JobPhotos({companyId,jobId,userId,canAdd=true}:{companyI
  const [photos,setPhotos]=useState<Photo[]>([]),[category,setCategory]=useState('before'),[busy,setBusy]=useState(''),[error,setError]=useState(''),[revision,setRevision]=useState(0),[open,setOpen]=useState<Photo|null>(null);
  const input=useRef<HTMLInputElement|null>(null);
  useEffect(()=>{let live=true;(async()=>{try{
-  const r=await supabase.from('job_photos').select('id,object_path,category,caption,created_at').eq('company_id',companyId).eq('job_id',jobId).order('created_at',{ascending:false});
+  const r=await supabase.from('job_photos').select('id,object_path,category,caption,created_at,taken_at,latitude,longitude').eq('company_id',companyId).eq('job_id',jobId).order('created_at',{ascending:false});
   if(r.error)throw r.error;const rows=(r.data??[]) as Photo[];
   if(rows.length){const s=await supabase.storage.from('job-photos').createSignedUrls(rows.map(p=>p.object_path),3600);if(s.error)throw s.error;const urls=new Map((s.data??[]).map(x=>[x.path,x.signedUrl]));rows.forEach(p=>p.url=urls.get(p.object_path)??undefined)}
   if(live)setPhotos(rows)}catch(e){if(live)setError(errorText(e,'Could not load photos.'))}})();return()=>{live=false}},[companyId,jobId,revision]);
 
- async function upload(files:FileList|null){if(!files?.length)return;setError('');
+ async function upload(files:FileList|null){if(!files?.length)return;setError('');setBusy('Getting location…');const pos=await here();
   for(const [i,file] of [...files].entries()){
    setBusy(`Uploading ${i+1} of ${files.length}…`);
    try{const blob=await compress(file);const path=`${companyId}/${jobId}/${userId}/${crypto.randomUUID()}.jpg`;
     const up=await supabase.storage.from('job-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;
-    const row=await supabase.from('job_photos').insert({company_id:companyId,job_id:jobId,object_path:path,category});if(row.error)throw row.error}
+    const taken=file.lastModified&&Math.abs(Date.now()-file.lastModified)<7*86400000?new Date(file.lastModified).toISOString():new Date().toISOString();
+    const row=await supabase.from('job_photos').insert({company_id:companyId,job_id:jobId,object_path:path,category,taken_at:taken,latitude:pos?.coords.latitude??null,longitude:pos?.coords.longitude??null,accuracy_m:pos?Math.round(pos.coords.accuracy):null});if(row.error)throw row.error}
    catch(e){setError(errorText(e,'A photo could not be uploaded. Check your signal and try again.'));break}}
   setBusy('');if(input.current)input.current.value='';setRevision(n=>n+1)}
 
@@ -40,7 +45,7 @@ export default function JobPhotos({companyId,jobId,userId,canAdd=true}:{companyI
    <label className="primary camerabtn">📷 {busy||'Take or add photos'}<input ref={input} type="file" accept="image/*" capture="environment" multiple hidden disabled={!!busy} onChange={e=>upload(e.target.files)}/></label>
   </div>}
   {error&&<p role="alert" className="error">{error}</p>}
-  {photos.length?<div className="photogrid">{photos.map(p=><button type="button" key={p.id} className="photothumb" onClick={()=>setOpen(p)}>{p.url?<img src={p.url} alt={`${label(p.category)} photo`} loading="lazy"/>:<span>Photo</span>}<span className={'phototag tag-'+p.category}>{label(p.category)}</span></button>)}</div>:<p className="muted">No photos yet.{canAdd?' Take "before" photos of furniture and walls when you arrive.':''}</p>}
-  {open&&<div className="photoviewer" role="dialog" aria-label="Photo" onClick={()=>setOpen(null)}>{open.url&&<img src={open.url} alt="Job photo"/>}<p>{label(open.category)} · {new Date(open.created_at).toLocaleString()}</p><button type="button" className="secondary">Close</button></div>}
+  {photos.length?<div className="photogrid">{photos.map(p=><button type="button" key={p.id} className="photothumb" onClick={()=>setOpen(p)}>{p.url?<img src={p.url} alt={`${label(p.category)} photo`} loading="lazy"/>:<span>Photo</span>}<span className={'phototag tag-'+p.category}>{label(p.category)}</span><span className="photometa">{when(p.taken_at??p.created_at)}{mapLink(p)?' · 📍':''}</span></button>)}</div>:<p className="muted">No photos yet.{canAdd?' Take "before" photos of furniture and walls when you arrive.':''}</p>}
+  {open&&<div className="photoviewer" role="dialog" aria-label="Photo" onClick={()=>setOpen(null)}>{open.url&&<img src={open.url} alt="Job photo"/>}<p>{label(open.category)} · taken {when(open.taken_at??open.created_at)}{mapLink(open)&&<> · <a href={mapLink(open)!} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>📍 see location on map</a></>}{!mapLink(open)&&' · location not recorded'}</p><button type="button" className="secondary">Close</button></div>}
  </section>;
 }

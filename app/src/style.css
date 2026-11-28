@@ -213,3 +213,43 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .daymore{font-size:.68rem;color:#55758a}
 .datefoot{margin:8px 0 4px;font-size:.8rem}
 @media (max-width:560px){.dateday{min-height:54px;padding:3px}.dayjob{font-size:.64rem}.datetyped{width:120px}}
+/* Crew job: contract pages, signatures, pricing, payment */
+.crew .eyebrow{display:block;margin-bottom:4px}
+.crew .error.sticky{position:sticky;top:8px;z-index:20}
+.stoplist{display:grid;gap:8px;margin-top:10px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 12px}
+.pagerbtn{font-size:1.6rem;line-height:1;padding:6px 16px;min-width:52px}
+.pagerdots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.pagerdot{width:34px;height:34px;border-radius:50%;border:2px solid #cfd8df;background:white;font-weight:bold;cursor:pointer;color:#1a3041}
+.pagerdot.done{background:#2e7d4f;border-color:#2e7d4f;color:white}
+.pagerdot.current{outline:3px solid #dba931;outline-offset:2px}
+.contracttext{white-space:pre-wrap;font-size:1rem;line-height:1.55;background:#fafbfc;border:1px solid #e1e6ea;border-radius:8px;padding:14px 16px;margin:8px 0 14px}
+.contracttext.long{max-height:55vh;overflow:auto;font-size:.92rem}
+.signform{display:grid;gap:10px}
+.sigpad canvas{display:block;width:100%;background:white;border:2px dashed #b9c6cf;border-radius:8px;touch-action:none;cursor:crosshair}
+.sigline{display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:.85rem;color:#55758a}
+.signedbox{border:1px solid #cfe5d6;background:#f3faf5;border-radius:8px;padding:10px 12px}
+.signedbox img{display:block;max-width:260px;max-height:90px;background:white;border-radius:4px}
+.signedbox p{margin:6px 0 0}
+.quoteline{font-size:1.05rem;line-height:1.5}
+.timerow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0;text-align:center;background:#f5f7f9;border-radius:8px;padding:10px}
+.timerow .fieldlabel{display:block;font-size:.75rem}
+.timerow b{font-size:1.1rem}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap}
+.btnrow .bigbtn{flex:1}
+.editbox{border:1px solid #e1e6ea;border-radius:8px;padding:12px;margin:8px 0;display:grid;gap:8px}
+.linkbtn{background:none;border:none;color:#1a3041;text-decoration:underline;padding:6px 0;cursor:pointer;font:inherit}
+.qty{display:flex;align-items:center;gap:4px}
+.qty input{width:56px;text-align:center}
+.qty button{padding:6px 12px}
+.billtable{width:100%;border-collapse:collapse;margin:6px 0 10px}
+.billtable td{padding:6px 2px;border-bottom:1px solid #eef2f5}
+.billtable td:last-child{text-align:right;white-space:nowrap}
+.billtable tr.strong td{font-weight:bold;font-size:1.05rem}
+.methodbtns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.methodbtns button{padding:14px 6px;font-weight:bold}
+.methodbtns button[aria-pressed="true"]{background:#1a3041;color:white;border-color:#1a3041}
+.payform{display:grid;gap:10px}
+.chargebox{font-size:1.2rem;background:#fff6e0;border-radius:8px;padding:10px 14px;margin:4px 0}
+.photometa{font-size:.72rem;color:#55758a;display:block;padding:2px 4px}
+@media (max-width:520px){.methodbtns{grid-template-columns:repeat(2,1fr)}.timerow b{font-size:1rem}}

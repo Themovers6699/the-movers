@@ -2,14 +2,21 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {c
 const hourly={pricing_model:'hourly',crew_size:2,hourly_rate_cents:11000,flat_rate_cents:null,service_charge_cents:12000,minimum_minutes:120,billing_increment_minutes:15};
 const flat={...hourly,pricing_model:'flat',flat_rate_cents:65000,hourly_rate_cents:null};
 test('Contract pages in signing order with the right mark: signatures where the paper form has them, initials on the liability pages',()=>{
- assert.deepEqual(contractPages(hourly).map(p=>[p.key,p.mark,p.signer]),[['proposal','signature','customer'],['liability','initials','customer'],['limitation','initials','customer'],['order','signature','customer'],['movers','signature','movers']]);
+ assert.deepEqual(contractPages(hourly).map(p=>[p.key,p.mark,p.signer]),[['proposal','signature','customer'],['liability','initials','customer'],['order','signature','customer'],['movers','signature','movers']]);
  assert.equal(DELIVERY.mark,'signature');assert.match(DELIVERY.text,/^DELIVERY RECEIPT: I certify that the above services were rendered/)});
-test('Wording comes from the paper form (with the two typos fixed)',()=>{const [p,l,lim,o]=contractPages(hourly);
+test('Wording comes from the paper form (with the two typos fixed)',()=>{const [p,l,o]=contractPages(hourly);
  assert.match(p.text,/maximum amount that customer is required to pay is \$10,000\.00/);assert.match(p.text,/I do not require the estimated number of hours/);
- assert.match(l.text,/\$\.60 cents per pound per article unless the carrier and shipper agree/);
- assert.equal(lim.title,'Terms & Conditions');assert.match(lim.text,/^TERMS & CONDITIONS: I have electronically received the "HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY" \(Terms & Conditions\) as a PDF file/);
- assert.ok(!/Walls, floors|Section 5/.test(lim.text),'the full Limitation text is emailed as a PDF, not shown on the phone');
+ assert.equal(l.title,'Carrier’s Liability & Terms');assert.match(l.text,/^CARRIER’S LIABILITY: .*\$\.60 cents per pound per article unless the carrier and shipper agree/);
+ assert.match(l.text,/\n\nTERMS & CONDITIONS: I have electronically received the "HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY" \(Terms & Conditions\) as a PDF file/,'one page, one set of initials for both');
+ assert.ok(!/Walls, floors|Section 5/.test(l.text),'the full Limitation text is emailed as a PDF, not shown on the phone');
  assert.match(o.text,/Household Good Carrier Limitation of Liability \(Terms & Conditions\) I received by email/);assert.match(o.text,/terms and conditions and definitions/);assert.match(o.text,/\$35\.00 charge for returned checks/)});
+test('Order for Service: hourly moves pay for actual time; flat-rate moves get the flat-rate and added-items clause',()=>{
+ const h=contractPages(hourly)[2].text,f=contractPages(flat)[2].text;
+ assert.match(h,/pay all charges based upon the actual time the job takes/);assert.ok(!/FLAT RATE/.test(h));
+ assert.match(f,/I agree to pay the FLAT RATE of \$650\.00 quoted in my Written Proposal\. The flat rate covers ONLY the items and services listed/);
+ assert.match(f,/If I add items or services, or my inventory is larger than I described, I agree to pay additional charges for them, or The Movers may change this move to The Movers' hourly rate for my crew size/);
+ assert.match(f,/before the additional items are loaded/);assert.ok(!/actual time the job takes/.test(f));
+ for(const t of [h,f]){assert.match(t,/^ORDER FOR SERVICE: By my signature below/);assert.match(t,/\$35\.00 charge for returned checks\.$/)}});
 test('The proposal page shows the quote; flat-rate jobs get flat-rate wording and default to Binding',()=>{
  assert.match(contractPages(hourly)[0].text,/^Your quote: 2 movers at \$110\.00 per hour plus a \$120\.00 service charge\. 2-hour minimum/);
  assert.match(quoteLine(flat),/flat rate \$650\.00/);assert.match(contractPages(flat)[0].text,/accept this proposal with a flat rate quote\./);

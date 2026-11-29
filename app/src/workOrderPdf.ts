@@ -63,10 +63,10 @@ export async function buildWorkOrderPdf(d:Detail):Promise<Blob>{
   sigRow(customerLabel,s,key==='liability'||key==='limitation'?'Customer initials':'Customer');if(withMovers)sigRow('The Movers',movers,'Crew leader');rule()};
  const pg=(k:string)=>pages.find(p=>p.key===k)?.text??'';
  section('proposal','PROPOSAL',pg('proposal'),'Customer',true);
- section('liability',"CARRIER'S LIABILITY",`${pg('liability')}\n\nTYPE OF PROPOSAL PROVIDED: ${PROPOSAL_TYPES.find(p=>p[0]===d.proposal_type)?.[1]??'-'}`,'Customer',false);
- // Receipt of the Limitation of Liability PDF (emailed with the Written Proposal). Work orders signed before
- // 2026-11-28 stored the full Limitation text here, and that saved text is printed as it was signed.
- section('limitation','TERMS & CONDITIONS',pg('limitation'),'Customer',false);
+ section('liability',"CARRIER'S LIABILITY & TERMS",`${pg('liability')}\n\nTYPE OF PROPOSAL PROVIDED: ${PROPOSAL_TYPES.find(p=>p[0]===d.proposal_type)?.[1]??'-'}`,'Customer',false);
+ // Work orders signed before 2026-11-28 have a separate Limitation of Liability page: print it as it was signed.
+ // Newer ones include the Terms & Conditions receipt in the Carrier's Liability initials above.
+ if(sig('limitation'))section('limitation','LIMITATION OF LIABILITY',storedText('limitation')??'','Customer',false);
  section('order','ORDER FOR SERVICE (at origin)',pg('order'),'Customer - At Origin',true);
  section('delivery','DELIVERY RECEIPT (at destination)',DELIVERY.text,'Customer - At Destination',true);
  text(`SPECIAL NOTES: ${d.special_notes||'None'}`,M,9,true);rule();

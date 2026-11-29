@@ -17,14 +17,27 @@ export function quoteLine(q:Quote){
 }
 
 // The full HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY (page 2 of the paper form) is no longer shown on the phone
-// (owner, 2026-11-28): it is emailed as app/public/docs/limitation-of-liability.pdf with the Written Proposal, and the
-// customer initials this receipt page instead. The page key stays 'limitation' so saved signatures keep working.
+// (owner, 2026-11-28): it is emailed as app/public/docs/limitation-of-liability.pdf with the Written Proposal. The
+// customer initials its receipt on the same page as Carrier's Liability (one set of initials, page key 'liability').
+// Work orders signed before that change may also have a separate 'limitation' page, which the PDF still prints.
 export const TERMS_TITLE='HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY';
-const TERMS_RECEIPT=`TERMS & CONDITIONS: I have electronically received the "${TERMS_TITLE}" (Terms & Conditions) as a PDF file attached to my "Written Proposal" email, and I have read and understand it.`;
+export const TERMS_RECEIPT=`TERMS & CONDITIONS: I have electronically received the "${TERMS_TITLE}" (Terms & Conditions) as a PDF file attached to my "Written Proposal" email, and I have read and understand it.`;
+const LIABILITY=`CARRIER’S LIABILITY: A household goods carrier’s liability for loss or damages to any shipment is $.60 cents per pound per article unless the carrier and shipper agree, in writing, to a greater level of liability. This is not insurance.`;
+
+const ORDER_START='ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Household Good Carrier Limitation of Liability (Terms & Conditions) I received by email, which I have read and understand, were duly ordered by me.';
+const ORDER_END='I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.';
+/** Order for Service: hourly moves keep the paper form's wording; flat-rate moves get the owner's flat-rate clause
+ *  (2026-11-28): the flat rate covers only the inventory quoted, and added items cost extra or switch the move to hourly. */
+export function orderText(q:Quote){
+ const pay=q.pricing_model==='flat'
+  ?`I further certify that I agree to pay the FLAT RATE of ${money(q.flat_rate_cents)} quoted in my Written Proposal. The flat rate covers ONLY the items and services listed in my Written Proposal, based on the inventory I provided. If I add items or services, or my inventory is larger than I described, I agree to pay additional charges for them, or The Movers may change this move to The Movers' hourly rate for my crew size, plus the service charge. The crew leader will tell me about any change before the additional items are loaded.`
+  :'I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required.';
+ return `${ORDER_START} ${pay} ${ORDER_END}`;
+}
 
 export type Page={key:PageKey;title:string;mark:'signature'|'initials';signer:'customer'|'movers';text:string};
 
-/** The pages in signing order. Pages 1-4 + The Movers before the job starts; Delivery Receipt after Finish. */
+/** The pages in signing order. Pages 1-3 + The Movers before the job starts; Delivery Receipt after Finish. */
 export function contractPages(q:Quote):Page[]{
  return [
   {key:'proposal',title:'Proposal',mark:'signature',signer:'customer',text:`${quoteLine(q)}
@@ -34,9 +47,8 @@ THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY. ADDITIONAL ITEMS AND SE
 I received the TX DMV “Rights and Responsibilities” pamphlet via a PDF file and the "Written Proposal" via email.
 
 ${q.pricing_model==='flat'?'I agree to accept this proposal with a flat rate quote.':'I agree to accept this proposal with an hourly rate quote and I do not require the estimated number of hours to complete this proposal.'}`},
-  {key:'liability',title:'Carrier’s Liability',mark:'initials',signer:'customer',text:`CARRIER’S LIABILITY: A household goods carrier’s liability for loss or damages to any shipment is $.60 cents per pound per article unless the carrier and shipper agree, in writing, to a greater level of liability. This is not insurance.`},
-  {key:'limitation',title:'Terms & Conditions',mark:'initials',signer:'customer',text:TERMS_RECEIPT},
-  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:`ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Household Good Carrier Limitation of Liability (Terms & Conditions) I received by email, which I have read and understand, were duly ordered by me. I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required. I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.`},
+  {key:'liability',title:'Carrier’s Liability & Terms',mark:'initials',signer:'customer',text:`${LIABILITY}\n\n${TERMS_RECEIPT}`},
+  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:orderText(q)},
   {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Signed for ${COMPANY.name} by the crew leader. This signature is used on The Movers lines of this contract (Proposal, Order for Service and Delivery Receipt).`},
  ];
 }

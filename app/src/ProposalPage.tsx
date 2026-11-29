@@ -1,6 +1,7 @@
 import {Fragment,useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
+import {COMPANY} from './workorder';
 
 type Proposal={content:{kind:string;paragraphs:string[];terms:string[]};sent_at:string;agreed_at:string|null;agreed_name:string|null;newest:boolean;job_status:string};
 
@@ -38,6 +39,6 @@ export default function ProposalPage({token}:{token:string}){
      </form>}
    </section>
   </>}
-  <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
+  <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/>{COMPANY.street}, {COMPANY.city}<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
  </div></div>;
 }

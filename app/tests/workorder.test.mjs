@@ -22,4 +22,8 @@ test('The proposal page shows the quote; flat-rate jobs get flat-rate wording an
  assert.match(quoteLine(flat),/flat rate \$650\.00/);assert.match(contractPages(flat)[0].text,/accept this proposal with a flat rate quote\./);
  assert.equal(defaultProposalType(flat),'binding');assert.equal(defaultProposalType(hourly),'not_to_exceed');
  assert.match(withProposalType('X','not_to_exceed'),/TYPE OF PROPOSAL PROVIDED: Not-to-exceed$/)});
+test('Company is "The Movers" (no LLC) at the Windrose address; the crew signature page is one short line',async()=>{
+ const {COMPANY}=await import('../src/workorder.ts');assert.equal(COMPANY.name,'The Movers');assert.equal(`${COMPANY.street}, ${COMPANY.city}`,'7700 Windrose Ave #G300, Plano, TX 75024');
+ const m=contractPages(hourly).find(p=>p.key==='movers');assert.equal(m.text,'Crew leader signature for The Movers.');
+ assert.ok(!contractPages(flat).some(p=>/LLC/.test(p.text)))});
 test('3% card fee and time display',()=>{assert.equal(cardFee(42000),1260);assert.equal(cardFee(3333),100);assert.equal(hhmm(185),'3h 05m');assert.equal(hhmm(0),'0h 00m')});

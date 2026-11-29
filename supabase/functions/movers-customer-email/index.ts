@@ -66,6 +66,8 @@ const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg',
 export const PROPOSAL_PDFS=[
  {path:'docs/rights-and-responsibilities.pdf',filename:'rights&responsibilities.pdf',label:'Rights & Responsibilities'},
  {path:'docs/limitation-of-liability.pdf',filename:'The-Movers-Limitation-of-Liability.pdf',label:'Limitation of Liability'}];
+/** Company address in every customer email signature (owner, 2026-11-28; same as COMPANY in app/src/workorder.ts). */
+export const ADDRESS='7700 Windrose Ave #G300, Plano, TX 75024';
 const office=()=>env('OFFICE_EMAIL')||env('CUSTOMER_REPLY_TO')||'move@themoverz.com';
 
 /** The email body as paragraphs with **bold** marks (the proposal's copy is also shown on the agreement page). */
@@ -97,7 +99,7 @@ const P=(html:string,extra='')=>`<p style="margin:0 0 16px 0;font-size:15px;line
 const button=(href:string,label:string,bg:string,fg:string)=>`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 10px 0;"><tr><td style="background:${bg};border-radius:8px;"><a href="${esc(href)}" style="display:inline-block;min-width:240px;padding:13px 24px;font-size:15px;font-weight:bold;color:${fg};text-decoration:none;text-align:center;">${label}</a></td></tr></table>`;
 const signature=(site:string)=>`<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:20px;border-top:1px solid #dddddd;padding-top:16px;width:100%;"><tr>
 <td style="width:130px;vertical-align:middle;"><img src="${esc(site)}brand/logo-email.png" alt="The Movers" width="110" style="display:block;width:110px;height:auto;border:0;"></td>
-<td style="vertical-align:middle;font-size:13px;line-height:1.6;color:#333333;"><b style="font-size:15px;color:#1a1a1a;">The Movers</b><br>Our Faith Can Move Mountains<br>469-200-6699<br><a href="mailto:move@themoverz.com" style="color:#1a3041;">move@themoverz.com</a><br><a href="https://www.themoverz.com" style="color:#1a3041;">www.themoverz.com</a></td></tr></table>`;
+<td style="vertical-align:middle;font-size:13px;line-height:1.6;color:#333333;"><b style="font-size:15px;color:#1a1a1a;">The Movers</b><br>Our Faith Can Move Mountains<br>${ADDRESS}<br>469-200-6699<br><a href="mailto:move@themoverz.com" style="color:#1a3041;">move@themoverz.com</a><br><a href="https://www.themoverz.com" style="color:#1a3041;">www.themoverz.com</a></td></tr></table>`;
 const page=(inner:string)=>`<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;"><tr><td>
@@ -126,7 +128,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   ?[...c.paragraphs.slice(0,2),'','Questions or concerns regarding your move? Please tell us first. We read every message and will do our best to make it right. Message us directly:',problemUrl??'','(or call 469-200-6699, or reply to this email)','',c.paragraphs[2]??'',...REVIEW_LINKS.map(([n,u])=>`Review us on ${n}: ${u}`)].map(plain)
   :[...c.paragraphs.map(plain),'',...c.terms.map(t=>t?'*** '+plain(t):''),'',
    agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
- return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains','469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
+ return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains',ADDRESS,'469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
 }
 
 /** Email to the office about a customer's problem report. */
@@ -198,7 +200,7 @@ export function buildWorkOrderEmail(firstName:string,moveDate:string,site:string
  const html=page(`<img src="${esc(site)}${BANNER.proposal[0]}" alt="The Movers" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">
 ${P(`Hi ${esc(firstName)},`)}${P(`Thank you for moving with <b>THE MOVERS</b>! Attached is your signed work order for your move on <b>${esc(mdy(moveDate))}</b>, with the times, charges, payment and signatures. Please keep it for your records.`)}
 ${P('Questions about your move or your bill? Just reply to this email or call us at <b>469-200-6699</b>.')}${P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')}${signature(site)}`);
- const text=[`Hi ${firstName},`,'',`Thank you for moving with THE MOVERS! Attached is your signed work order for your move on ${mdy(moveDate)}. Please keep it for your records.`,'','Questions? Reply to this email or call 469-200-6699.','','The Movers · 469-200-6699 · www.themoverz.com'].join('\n');
+ const text=[`Hi ${firstName},`,'',`Thank you for moving with THE MOVERS! Attached is your signed work order for your move on ${mdy(moveDate)}. Please keep it for your records.`,'','Questions? Reply to this email or call 469-200-6699.','','The Movers · '+ADDRESS,'469-200-6699 · www.themoverz.com'].join('\n');
  return {subject,html,text};
 }
 

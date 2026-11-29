@@ -4,7 +4,9 @@
 export type PageKey='proposal'|'liability'|'limitation'|'order'|'delivery'|'movers';
 export type Quote={pricing_model:string;crew_size:number;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
 
-export const COMPANY={name:'The Movers LLC',street:'3401 K Ave',city:'Plano, TX 75074',phone:'469-200-6699',usdot:'2932527',txdmv:'007057020C'};
+// Owner, 2026-11-28: always "The Movers" (no LLC) at the Windrose address. Same address in the customer emails
+// (supabase/functions/movers-customer-email) and the proposal/problem page footers.
+export const COMPANY={name:'The Movers',street:'7700 Windrose Ave #G300',city:'Plano, TX 75024',phone:'469-200-6699',usdot:'2932527',txdmv:'007057020C'};
 export const money=(c:number|null|undefined)=>c==null?'—':(Number(c)/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 export const hhmm=(min:number)=>`${Math.floor(min/60)}h ${String(Math.round(min%60)).padStart(2,'0')}m`;
 export const CARD_FEE_RATE=0.03;
@@ -49,7 +51,7 @@ I received the TX DMV “Rights and Responsibilities” pamphlet via a PDF file 
 ${q.pricing_model==='flat'?'I agree to accept this proposal with a flat rate quote.':'I agree to accept this proposal with an hourly rate quote and I do not require the estimated number of hours to complete this proposal.'}`},
   {key:'liability',title:'Carrier’s Liability & Terms',mark:'initials',signer:'customer',text:`${LIABILITY}\n\n${TERMS_RECEIPT}`},
   {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:orderText(q)},
-  {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Signed for ${COMPANY.name} by the crew leader. This signature is used on The Movers lines of this contract (Proposal, Order for Service and Delivery Receipt).`},
+  {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Crew leader signature for ${COMPANY.name}.`},
  ];
 }
 export const DELIVERY:Page={key:'delivery',title:'Delivery Receipt',mark:'signature',signer:'customer',text:`DELIVERY RECEIPT: I certify that the above services were rendered and that I have personally inspected the van and all articles received by the company have been delivered to me at the destination in good and acceptable condition unless specifically noted in the special notes section.`};

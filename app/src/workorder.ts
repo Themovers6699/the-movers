@@ -4,56 +4,52 @@
 export type PageKey='proposal'|'liability'|'limitation'|'order'|'delivery'|'movers';
 export type Quote={pricing_model:string;crew_size:number;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
 
-export const COMPANY={name:'The Movers LLC',street:'3401 K Ave',city:'Plano, TX 75074',phone:'469-200-6699',usdot:'2932527',txdmv:'007057020C'};
+// Owner, 2026-11-28: always "The Movers" (no LLC) at the Windrose address. Same address in the customer emails
+// (supabase/functions/movers-customer-email) and the proposal/problem page footers.
+export const COMPANY={name:'The Movers',street:'7700 Windrose Ave #G300',city:'Plano, TX 75024',phone:'469-200-6699',usdot:'2932527',txdmv:'007057020C'};
 export const money=(c:number|null|undefined)=>c==null?'—':(Number(c)/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 export const hhmm=(min:number)=>`${Math.floor(min/60)}h ${String(Math.round(min%60)).padStart(2,'0')}m`;
 export const CARD_FEE_RATE=0.03;
 export const cardFee=(cents:number)=>Math.round(cents*CARD_FEE_RATE);
 
+/** "$120", or "$120.50" when there are cents. */
+export const usd=(c:number|null|undefined)=>{const v=Number(c??0)/100;return '$'+v.toLocaleString('en-US',{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2})};
+
+/** The quote block at the top of the Proposal page, shown in bold (owner's format, 2026-11-28). */
 export function quoteLine(q:Quote){
- return q.pricing_model==='flat'
-  ?`Your quote: ${q.crew_size} movers, flat rate ${money(q.flat_rate_cents)} (service charge included).`
-  :`Your quote: ${q.crew_size} movers at ${money(q.hourly_rate_cents)} per hour plus a ${money(q.service_charge_cents)} service charge. ${q.minimum_minutes/60}-hour minimum, then billed in ${q.billing_increment_minutes}-minute increments.`;
+ if(q.pricing_model==='flat')return `Quote: ${q.crew_size}-men @ ${usd(q.flat_rate_cents)} flat rate\nService charge included`;
+ const sc=Number(q.service_charge_cents??0);
+ return [`Quote: ${q.crew_size}-men @ ${usd(q.hourly_rate_cents)}/hour`,...(sc>0?[`Service Charge: ${usd(sc)}`]:[]),`${q.minimum_minutes/60}-hour minimum required`].join('\n');
+}
+/** Splits a page's text into its bold quote block (first paragraph, when it is a quote) and the rest.
+ *  Works for saved text too; older saved pages began with "Your quote:". */
+export function splitQuote(text:string):[string,string]{
+ if(!/^(Your quote|Quote):/.test(text))return ['',text];
+ const i=text.indexOf('\n\n');return i<0?[text,'']:[text.slice(0,i),text.slice(i+2)];
 }
 
-const LIMITATION=`HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY
+// The full HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY (page 2 of the paper form) is no longer shown on the phone
+// (owner, 2026-11-28): it is emailed as app/public/docs/limitation-of-liability.pdf with the Written Proposal. The
+// customer initials its receipt on the same page as Carrier's Liability (one set of initials, page key 'liability').
+// Work orders signed before that change may also have a separate 'limitation' page, which the PDF still prints.
+export const TERMS_TITLE='HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY';
+export const TERMS_RECEIPT=`TERMS & CONDITIONS: I have electronically received the "${TERMS_TITLE}" (Terms & Conditions) as a PDF file attached to my "Written Proposal" email, and I have read and understand it.`;
+const LIABILITY=`CARRIER’S LIABILITY: A household goods carrier’s liability for loss or damages to any shipment is $.60 cents per pound per article unless the carrier and shipper agree, in writing, to a greater level of liability. This is not insurance.`;
 
-(1) Section 1 General Provisions
-(A) For the purposes of this subsection, the following terms will mean:
-(i) Household goods carrier-the motor carrier/mover contracted to transport a shipment of household goods.
-(ii) Shipper-the owner of the household goods shipment or his representative.
-(B) Changes to the moving service contract are not valid unless agreed to in writing by the household goods carrier and the shipper.
-(C) Household goods carriers will transport shipments with reasonable dispatch. Reasonable dispatch requires the transportation of a shipment within the agreed period of time shown on the moving services contract, except when circumstances beyond the carrier’s control, force majeure, prevent or delay transportation.
-(D) Moving services contracts must comply with all other applicable laws of the State of Texas.
-
-(2) Section 2 Cargo Liability Provisions
-(A) The household goods carrier is liable for any loss or damage to the shipment, except as listed in Subparagraphs (B), and (C).
-(B) The household goods carrier is not responsible for loss, damage, or delay due to acts of God, acts of civil authorities; defects in the shipment, a riot, a strike, or an act or default of the shipper.
-(C) The household goods carrier is not liable for loss or damage caused by dangerous or explosive goods unless the shipper notifies the carrier, in writing, of the nature of the goods and the carrier agrees, in writing, to the transportation of these goods.
-
-(3) Section 3—Claims Provisions
-(A) Not responsible for washer or refrigerator assembly or disassembly with faulty water valves. We assume NO responsibility for items that have electrical adaptors or require the replacement of electrical cords on dryers.
-(B) A household goods carrier is not liable for any claim that is not filed within 90 days of the delivery of the shipment to the final destination. A household goods carrier is not liable for any claim that is not filed within 90 days after a reasonable time for delivery has elapsed for shipments that were not delivered.
-(C) Walls, floors, and ceiling damages are limited to a maximum reimbursement of $50.00.
-(D) Not responsible for items previously repaired or items that are cracked, bent or damaged before our arrival.
-(E) Not responsible for water damage caused by refrigerators, washers, water coolers or other items that may contain water.
-(F) Not responsible for valuables such as jewelry, guns or collectables.
-
-(4) Section 4 Payment Provisions
-The shipper must pay the freight charges upon delivery unless the shipper and household goods carrier agree otherwise.
-
-(5) Section 5 Provisions for Shipments Not Delivered
-(A) A household goods carrier may place a shipment of household goods into storage if the shipper is not available for delivery of the goods as scheduled.
-(B) The cost of such storage is the responsibility of the shipper of the household goods.
-(C) A shipment of household goods placed in storage is subject to liens for storage, freight, and other lawful charges.
-(D) A household goods carrier must issue written notice of the storage of the household goods to the shipper at each address shown on the moving services contract within three days of placing the goods in storage.
-(E) If the shipper refuses to accept or does not claim the household goods within 15 days of the written notice of storage, the household goods carrier may begin the process of selling the goods at public sale, as prescribed in Transportation Code, Chapter 6.
-(F) A household goods carrier must give written notice of the public sale to the shipper at each address shown on the moving services contract.
-(G) The moving services contract does not prohibit the sale of the goods under any other lawful manner if the method set out in the contract cannot be reasonably accomplished.`;
+const ORDER_START='ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Household Good Carrier Limitation of Liability (Terms & Conditions) I received by email, which I have read and understand, were duly ordered by me.';
+const ORDER_END='I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.';
+/** Order for Service: hourly moves keep the paper form's wording; flat-rate moves get the owner's flat-rate clause
+ *  (2026-11-28): the flat rate covers only the inventory quoted, and added items cost extra or switch the move to hourly. */
+export function orderText(q:Quote){
+ const pay=q.pricing_model==='flat'
+  ?`I further certify that I agree to pay the FLAT RATE of ${money(q.flat_rate_cents)} quoted in my Written Proposal. The flat rate covers ONLY the items and services listed in my Written Proposal, based on the inventory I provided. If I add items or services, or my inventory is larger than I described, I agree to pay additional charges for them, or The Movers may change this move to The Movers' hourly rate for my crew size, plus the service charge. The crew leader will tell me about any change before the additional items are loaded.`
+  :'I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required.';
+ return `${ORDER_START} ${pay} ${ORDER_END}`;
+}
 
 export type Page={key:PageKey;title:string;mark:'signature'|'initials';signer:'customer'|'movers';text:string};
 
-/** The pages in signing order. Pages 1-4 + The Movers before the job starts; Delivery Receipt after Finish. */
+/** The pages in signing order. Pages 1-3 + The Movers before the job starts; Delivery Receipt after Finish. */
 export function contractPages(q:Quote):Page[]{
  return [
   {key:'proposal',title:'Proposal',mark:'signature',signer:'customer',text:`${quoteLine(q)}
@@ -63,10 +59,9 @@ THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY. ADDITIONAL ITEMS AND SE
 I received the TX DMV “Rights and Responsibilities” pamphlet via a PDF file and the "Written Proposal" via email.
 
 ${q.pricing_model==='flat'?'I agree to accept this proposal with a flat rate quote.':'I agree to accept this proposal with an hourly rate quote and I do not require the estimated number of hours to complete this proposal.'}`},
-  {key:'liability',title:'Carrier’s Liability',mark:'initials',signer:'customer',text:`CARRIER’S LIABILITY: A household goods carrier’s liability for loss or damages to any shipment is $.60 cents per pound per article unless the carrier and shipper agree, in writing, to a greater level of liability. This is not insurance.`},
-  {key:'limitation',title:'Limitation of Liability',mark:'initials',signer:'customer',text:LIMITATION},
-  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:`ORDER FOR SERVICE: By my signature below, I certify the services set forth herein, subject to the terms and conditions and definitions of the Limitation of Liability, which I have read and understand, were duly ordered by me. I further certify that I agree to pay all charges based upon the actual time the job takes, number of vans used, hours of labor, drive charges, packing materials used, storage vaults required. I further agree to pay all charges to the driver of the van in charge by CASH, CREDIT/DEBIT CARD, or with an appropriate personal or corporate CHECK immediately upon completion of move. There will be a $35.00 charge for returned checks.`},
-  {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Signed for ${COMPANY.name} by the crew leader. This signature is used on The Movers lines of this contract (Proposal, Order for Service and Delivery Receipt).`},
+  {key:'liability',title:'Carrier’s Liability & Terms',mark:'initials',signer:'customer',text:`${LIABILITY}\n\n${TERMS_RECEIPT}`},
+  {key:'order',title:'Order for Service',mark:'signature',signer:'customer',text:orderText(q)},
+  {key:'movers',title:'The Movers',mark:'signature',signer:'movers',text:`Crew leader signature for ${COMPANY.name}.`},
  ];
 }
 export const DELIVERY:Page={key:'delivery',title:'Delivery Receipt',mark:'signature',signer:'customer',text:`DELIVERY RECEIPT: I certify that the above services were rendered and that I have personally inspected the van and all articles received by the company have been delivered to me at the destination in good and acceptable condition unless specifically noted in the special notes section.`};

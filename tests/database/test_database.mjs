@@ -390,6 +390,8 @@ await test('The problem page greets the customer by first name with only the lin
  await asUser(owner,'select public.resolve_complaint($1,$2,null,true)',[company,id]);k=(await db.query('select * from public.job_complaints where id=$1',[id])).rows[0];assert.equal(k.status,'open');assert.equal(k.resolved_at,null)});// ---- Phase 2B/2C: signed work order on the crew leader's phone
 await db.exec(await readFile(new URL('../../supabase/migrations/20261129000000_work_order.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../../supabase/migrations/20261129000000_work_order.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261129010000_combined_liability_page.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261129010000_combined_liability_page.sql',import.meta.url),'utf8'));
 const wJob=uuid(950),PNG='data:image/png;base64,'+'A'.repeat(200),TXT='THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY.';
 await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,deposit_paid_cents)
  VALUES('${wJob}','${company}','${customer}','Work Order','${todayCT}','08:00','1 A St','2 B St','residential','booked',2,'hourly',12000,10000,5000,5000);
@@ -398,13 +400,14 @@ const sign=(user,page,mark,details={},job=wJob)=>asUser(user,'select public.sign
 const bill=async()=>(await asUser(lead,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d.bill;
 const ago=m=>new Date(Date.now()-m*60000).toISOString();
 await test('No signed contract, no job: the crew leader cannot start until pages 1-4 and The Movers are signed',async()=>{
- await assert.rejects(asUser(lead,'select public.start_job($1,$2)',[company,wJob]),/Still needed: Proposal, Carrier's Liability, Limitation of Liability, Order for Service, The Movers signature/);
+ await assert.rejects(asUser(lead,'select public.start_job($1,$2)',[company,wJob]),/Still needed: Proposal, Carrier's Liability & Terms, Order for Service, The Movers signature/);
  await assert.rejects(sign(crewMover,'proposal','signature'),/crew leader or the office/);
  await assert.rejects(sign(lead,'liability','signature',{proposal_type:'binding'}),/initials/);
  await assert.rejects(sign(lead,'liability','initials'),/type of proposal/);
  await assert.rejects(sign(lead,'delivery','signature'),/after the job is finished/);
  await assert.rejects(asUser(lead,'select public.sign_work_order($1,$2,$3,$4,$5,$6,$7)',[company,wJob,'proposal','signature','Customer A','',TXT]),/sign in the box/);
- await sign(lead,'proposal','signature');await sign(lead,'liability','initials',{proposal_type:'not_to_exceed'});await sign(lead,'limitation','initials');
+ await sign(lead,'proposal','signature');await sign(lead,'liability','initials',{proposal_type:'not_to_exceed'});
+ // One set of initials covers Carrier's Liability and the Terms & Conditions receipt: no separate 'limitation' page.
  await assert.rejects(asUser(lead,'select public.start_job($1,$2)',[company,wJob]),/Still needed: Order for Service, The Movers signature/);
  await sign(lead,'order','signature');await sign(lead,'movers','signature');await asUser(lead,'select public.start_job($1,$2)',[company,wJob]);
  const j=await details(wJob);assert.equal(j.status,'in_progress');assert.equal(j.proposal_type,'not_to_exceed');
@@ -444,7 +447,7 @@ await test('Delivery receipt after Finish; payment with 3% card fee and tip lock
  const j=await details(wJob);assert.ok(j.locked_at);assert.equal(j.billed_minutes,180);assert.equal(Number(j.final_total_cents),Number(after.subtotal_cents));
  await assert.rejects(asUser(lead,'select public.set_job_items($1,$2,$3::jsonb)',[company,wJob,'[]']),/locked/);await assert.rejects(asUser(lead,'select public.set_job_times($1,$2,$3,$4,0)',[company,wJob,ago(100),ago(5)]),/locked/);
  await asUser(owner,'select public.set_job_times($1,$2,$3,$4,0)',[company,wJob,ago(185),ago(5)]);
- const d=(await asUser(lead,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d;assert.equal(d.locked,true);assert.equal(d.payments.length,1);assert.equal(d.signatures.length,6);
+ const d=(await asUser(lead,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d;assert.equal(d.locked,true);assert.equal(d.payments.length,1);assert.equal(d.signatures.length,5,'proposal, liability & terms, order, movers, delivery');
  for(const k of ['crew','quoted_total_cents','estimated_minutes'])assert.ok(!JSON.stringify(d).includes('"'+k+'"'),k+' removed');
  const m=(await asUser(crewMover,'select public.crew_job_detail($1,$2) as d',[company,wJob])).rows[0].d;for(const k of ['bill','signatures','payments','pricing'])assert.equal(m[k],undefined,k)});
 await test('The signed work order PDF is filed on the job by the leader or office only',async()=>{

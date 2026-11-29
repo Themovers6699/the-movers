@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
+import {COMPANY} from './workorder';
 
 const Phone=()=><a href="tel:+14692006699">469-200-6699</a>;
 const mdy=(d:string)=>{const [y,m,day]=d.slice(0,10).split('-');return `${Number(m)}/${Number(day)}/${y}`};
@@ -27,6 +28,6 @@ export default function ProblemPage({token}:{token:string}){
     <p className="error" role="alert">{formError}</p>
     <button className="primary" disabled={busy||message.trim().length<3}>{busy?'Sending…':'Send to The Movers'}</button>
    </form>}
-  <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
+  <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/>{COMPANY.street}, {COMPANY.city}<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
  </div></div>;
 }

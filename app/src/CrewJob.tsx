@@ -7,7 +7,7 @@ import JobPhotos from './JobPhotos';
 import SignaturePad from './SignaturePad';
 import WorkOrderFile from './WorkOrderFile';
 import {mapsUrl,telUrl,stopDetails,STATUS_LABELS,SERVICE_LABELS} from './crew';
-import {contractPages,DELIVERY,PROPOSAL_TYPES,withProposalType,defaultProposalType,money,hhmm,cardFee,quoteLine,type Page,type PageKey,type Quote} from './workorder';
+import {contractPages,DELIVERY,PROPOSAL_TYPES,withProposalType,defaultProposalType,money,hhmm,cardFee,quoteLine,splitQuote,type Page,type PageKey,type Quote} from './workorder';
 
 export type Bill={worked_minutes:number;billed_minutes:number;hourly_rate_cents:number|null;labor_cents:number;service_charge_cents:number;flat_rate_cents:number|null;add_ons_cents:number;discount_cents:number;subtotal_cents:number;deposit_paid_cents:number;owed_cents:number;paid_cents:number;card_fee_cents:number;tip_cents:number;balance_cents:number};
 export type Signature={page:PageKey;mark:string;signer_name:string;image:string;signed_at:string;details:Record<string,string>;page_text?:string};
@@ -78,6 +78,12 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
  </div>;
 }
 
+/** Contract page text; a quote block at the top is shown in bold. */
+function ContractText({text}:{text:string}){
+ const [quote,rest]=splitQuote(text);
+ return <div className="contracttext">{quote&&<b className="contractquote">{quote}</b>}{quote&&rest?'\n\n':''}{rest}</div>;
+}
+
 /** Swipe through the contract: one block per page, signed or initialed on the phone. */
 function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<string,unknown>,ok:string)=>Promise<boolean>}){
  const pages=useMemo(()=>contractPages(d.pricing!),[d.pricing]);
@@ -96,7 +102,7 @@ function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<str
    <div className="pagerdots">{pages.map((p,i)=><button type="button" key={p.key} aria-label={`Page ${i+1}: ${p.title}`} aria-current={i===idx} className={'pagerdot'+(d.signatures?.some(s=>s.page===p.key)?' done':'')+(i===idx?' current':'')} onClick={()=>setIdx(i)}>{d.signatures?.some(s=>s.page===p.key)?'✓':i+1}</button>)}</div>
    <button type="button" className="secondary pagerbtn" aria-label="Next page" disabled={idx===pages.length-1} onClick={()=>setIdx(i=>i+1)}>›</button></div>
   <h3>Page {idx+1} of {pages.length} · {page.title}</h3>
-  <div className="contracttext">{page.text}</div>
+  <ContractText text={page.text}/>
   {page.key==='liability'&&<div className="field"><span className="fieldlabel">Type of proposal provided</span><div className="miniswitch" role="group" aria-label="Type of proposal">{PROPOSAL_TYPES.map(([v,l])=><button type="button" key={v} className="yes" aria-pressed={ptype===v} disabled={!!sig&&!again} onClick={()=>setPtype(v)}>{l}</button>)}</div></div>}
   {sig&&!again?<div className="signedbox"><img src={sig.image} alt={`${sig.mark} of ${sig.signer_name}`}/><p>✓ {sig.mark==='initials'?'Initialed':'Signed'} by <b>{sig.signer_name}</b> · {stamp(sig.signed_at)}</p>
     {canSign&&d.status==='booked'&&<button type="button" className="secondary" onClick={()=>{setAgain(true);setPadKey(k=>k+1)}}>Sign again</button>}</div>

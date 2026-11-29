@@ -1,6 +1,6 @@
 // Builds the signed work order PDF (laid out like the paper Household Goods Contract) from the crew job data.
 import type {Detail,Signature} from './CrewJob';
-import {COMPANY,contractPages,DELIVERY,PROPOSAL_TYPES,money,hhmm} from './workorder';
+import {COMPANY,contractPages,DELIVERY,PROPOSAL_TYPES,money,hhmm,splitQuote} from './workorder';
 import {formatPhone} from './phone';
 import {formatWindow} from './windows';
 
@@ -59,7 +59,8 @@ export async function buildWorkOrderPdf(d:Detail):Promise<Blob>{
  const pages=d.pricing?contractPages(d.pricing):[];const movers=sig('movers');
  const storedText=(key:string)=>sig(key)?.page_text;
  const section=(key:string,title:string,fallback:string,customerLabel:string,withMovers:boolean)=>{const s=sig(key);
-  text(title,M,10,true);text(storedText(key)??fallback,M,8.5);y+=4;
+  text(title,M,10,true);const [quote,rest]=splitQuote(storedText(key)??fallback);
+  if(quote){text(quote,M,9.5,true);y+=6}if(rest)text(rest,M,8.5);y+=4;
   sigRow(customerLabel,s,key==='liability'||key==='limitation'?'Customer initials':'Customer');if(withMovers)sigRow('The Movers',movers,'Crew leader');rule()};
  const pg=(k:string)=>pages.find(p=>p.key===k)?.text??'';
  section('proposal','PROPOSAL',pg('proposal'),'Customer',true);

@@ -12,10 +12,20 @@ export const hhmm=(min:number)=>`${Math.floor(min/60)}h ${String(Math.round(min%
 export const CARD_FEE_RATE=0.03;
 export const cardFee=(cents:number)=>Math.round(cents*CARD_FEE_RATE);
 
+/** "$120", or "$120.50" when there are cents. */
+export const usd=(c:number|null|undefined)=>{const v=Number(c??0)/100;return '$'+v.toLocaleString('en-US',{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2})};
+
+/** The quote block at the top of the Proposal page, shown in bold (owner's format, 2026-11-28). */
 export function quoteLine(q:Quote){
- return q.pricing_model==='flat'
-  ?`Your quote: ${q.crew_size} movers, flat rate ${money(q.flat_rate_cents)} (service charge included).`
-  :`Your quote: ${q.crew_size} movers at ${money(q.hourly_rate_cents)} per hour plus a ${money(q.service_charge_cents)} service charge. ${q.minimum_minutes/60}-hour minimum, then billed in ${q.billing_increment_minutes}-minute increments.`;
+ if(q.pricing_model==='flat')return `Quote: ${q.crew_size}-men @ ${usd(q.flat_rate_cents)} flat rate\nService charge included`;
+ const sc=Number(q.service_charge_cents??0);
+ return [`Quote: ${q.crew_size}-men @ ${usd(q.hourly_rate_cents)}/hour`,...(sc>0?[`Service Charge: ${usd(sc)}`]:[]),`${q.minimum_minutes/60}-hour minimum required`].join('\n');
+}
+/** Splits a page's text into its bold quote block (first paragraph, when it is a quote) and the rest.
+ *  Works for saved text too; older saved pages began with "Your quote:". */
+export function splitQuote(text:string):[string,string]{
+ if(!/^(Your quote|Quote):/.test(text))return ['',text];
+ const i=text.indexOf('\n\n');return i<0?[text,'']:[text.slice(0,i),text.slice(i+2)];
 }
 
 // The full HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY (page 2 of the paper form) is no longer shown on the phone

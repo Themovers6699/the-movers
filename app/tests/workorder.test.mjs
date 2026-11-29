@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {contractPages,DELIVERY,withProposalType,defaultProposalType,cardFee,hhmm,quoteLine} from '../src/workorder.ts';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {contractPages,DELIVERY,withProposalType,defaultProposalType,cardFee,hhmm,quoteLine,splitQuote} from '../src/workorder.ts';
 const hourly={pricing_model:'hourly',crew_size:2,hourly_rate_cents:11000,flat_rate_cents:null,service_charge_cents:12000,minimum_minutes:120,billing_increment_minutes:15};
 const flat={...hourly,pricing_model:'flat',flat_rate_cents:65000,hourly_rate_cents:null};
 test('Contract pages in signing order with the right mark: signatures where the paper form has them, initials on the liability pages',()=>{
@@ -18,8 +18,12 @@ test('Order for Service: hourly moves pay for actual time; flat-rate moves get t
  assert.match(f,/before the additional items are loaded/);assert.ok(!/actual time the job takes/.test(f));
  for(const t of [h,f]){assert.match(t,/^ORDER FOR SERVICE: By my signature below/);assert.match(t,/\$35\.00 charge for returned checks\.$/)}});
 test('The proposal page shows the quote; flat-rate jobs get flat-rate wording and default to Binding',()=>{
- assert.match(contractPages(hourly)[0].text,/^Your quote: 2 movers at \$110\.00 per hour plus a \$120\.00 service charge\. 2-hour minimum/);
- assert.match(quoteLine(flat),/flat rate \$650\.00/);assert.match(contractPages(flat)[0].text,/accept this proposal with a flat rate quote\./);
+ assert.equal(quoteLine(hourly),'Quote: 2-men @ $110/hour\nService Charge: $120\n2-hour minimum required');
+ assert.equal(quoteLine({...hourly,hourly_rate_cents:12550,service_charge_cents:0,minimum_minutes:180}),'Quote: 2-men @ $125.50/hour\n3-hour minimum required','no service charge line when there is none');
+ assert.equal(quoteLine(flat),'Quote: 2-men @ $650 flat rate\nService charge included');
+ const [q,rest]=splitQuote(contractPages(hourly)[0].text);assert.equal(q,quoteLine(hourly),'the quote block is shown in bold');assert.match(rest,/^THIS PROPOSAL IS FOR THE LISTED ITEMS/);
+ assert.equal(splitQuote('Your quote: 2 movers at $110.00 per hour.\n\nTHIS PROPOSAL')[0],'Your quote: 2 movers at $110.00 per hour.','older saved pages are bolded too');
+ assert.deepEqual(splitQuote('CARRIER’S LIABILITY: x'),['','CARRIER’S LIABILITY: x']);assert.match(contractPages(flat)[0].text,/accept this proposal with a flat rate quote\./);
  assert.equal(defaultProposalType(flat),'binding');assert.equal(defaultProposalType(hourly),'not_to_exceed');
  assert.match(withProposalType('X','not_to_exceed'),/TYPE OF PROPOSAL PROVIDED: Not-to-exceed$/)});
 test('Company is "The Movers" (no LLC) at the Windrose address; the crew signature page is one short line',async()=>{

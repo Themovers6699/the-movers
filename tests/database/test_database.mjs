@@ -549,6 +549,9 @@ await test('Flat-rate jobs: pay is pending until the office types it in per pers
  const line=async(c,u)=>cents((await asUser(owner,'select pay_cents p,pay_pending pend,pay_type pt,travel_minutes t,no_pay_set miss from public.labor_cost($1,$2,$3) where customer_name=$4 and user_id=$5',[company,'2026-06-01','2026-06-07',c,u])).rows[0]);
  assert.deepEqual(await line('Pay D',crewMover),{p:0,pend:true,pt:'flat',t:0,miss:false},'pending, not "no pay set"');
  assert.deepEqual(await line('Pay A',crewMover),{p:29300,pend:false,pt:'percent',t:0,miss:false},'hourly jobs unchanged');
+ await db.exec(`UPDATE public.jobs SET discount_cents=5000 WHERE id='${pA}'`);
+ assert.equal((await line('Pay A',crewMover)).p,29300,'owner decision: a discount does not reduce percentage pay');
+ await db.exec(`UPDATE public.jobs SET discount_cents=0 WHERE id='${pA}'`);
  const pay=JSON.stringify([{user_id:crewMover,amount_cents:25000},{user_id:lead,amount_cents:3000}]);
  await assert.rejects(asUser(lead,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,pay]),/Office access/);
  await assert.rejects(asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pA,pay]),/flat-rate jobs only/);

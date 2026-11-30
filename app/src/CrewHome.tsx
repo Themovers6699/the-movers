@@ -4,6 +4,7 @@ import {errorText} from './access';
 import {formatWindow} from './windows';
 import {formatPhone} from './phone';
 import CrewJob from './CrewJob';
+import {toDo,type MyItem} from './MyTraining';
 import {mapsUrl,telUrl,stopDetails,dayLabel,STATUS_LABELS,SERVICE_LABELS} from './crew';
 
 type JobRow={id:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;status:string;service_type:string;truck_needed:boolean;truck_name:string|null;customer_name:string;first_address:string;last_address:string;stop_count:number;crew_names:string[];i_am_leader:boolean};
@@ -20,8 +21,11 @@ const time=(iso:string|null)=>iso?new Date(iso).toLocaleTimeString('en-US',{hour
 
 // Phone-first crew screens: my jobs list → job page. Data comes from crew_jobs / crew_job_detail, which only return
 // what the person's role may see (movers: no prices, no customer contact).
-export default function CrewHome({companyId,userId,timezone='America/Chicago'}:{companyId:string;userId:string;timezone?:string}){
+export default function CrewHome({companyId,userId,timezone='America/Chicago',onOpenTraining}:{companyId:string;userId:string;timezone?:string;onOpenTraining?:()=>void}){
  const today=todayIn(timezone);
+ const [training,setTraining]=useState(0);
+ // Reminder only (owner decision): unfinished required training never blocks the crew's jobs.
+ useEffect(()=>{let live=true;Promise.resolve(supabase.rpc('my_training',{target_company:companyId})).then(r=>{if(live&&!r.error)setTraining(toDo((r.data??[]) as MyItem[]))}).catch(()=>{});return()=>{live=false}},[companyId]);
  const [jobs,setJobs]=useState<JobRow[]>([]),[showPast,setShowPast]=useState(false),[openId,setOpenId]=useState<string|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{let live=true;setLoading(true);setError('');
   Promise.resolve(supabase.rpc('crew_jobs',{target_company:companyId,from_date:showPast?addDays(today,-60):addDays(today,-1),to_date:addDays(today,120)}))
@@ -33,6 +37,7 @@ export default function CrewHome({companyId,userId,timezone='America/Chicago'}:{
  const visible=jobs.filter(j=>showPast||j.move_date>=today||j.status==='in_progress');
  return <section className="panel crew">
   <div className="sectionheading"><h2>My jobs</h2><label className="inlinecheck"><input type="checkbox" checked={showPast} onChange={e=>setShowPast(e.target.checked)}/>Show past</label></div>
+  {training>0&&<div className="trainingbanner" role="status"><span aria-hidden="true">📚</span><span>You have <b>{training}</b> required training item{training===1?'':'s'} to finish.</span>{onOpenTraining&&<button type="button" className="primary" onClick={onOpenTraining}>Open training</button>}</div>}
   {error&&<p role="alert" className="error">{error}</p>}
   {loading?<p>Loading your jobs…</p>:!visible.length?<div className="empty"><h3>No jobs assigned yet.</h3><p>The office will assign you to jobs. They appear here as soon as they do.</p></div>:
   <div className="crewlist">{visible.map(j=><button type="button" key={j.id} className={'crewcard status-'+j.status} onClick={()=>setOpenId(j.id)}>

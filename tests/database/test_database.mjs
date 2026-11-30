@@ -454,4 +454,57 @@ await test('The signed work order PDF is filed on the job by the leader or offic
  const ok=`${company}/${wJob}/${lead}/work-order.pdf`;await asUser(lead,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,ok]);
  await assert.rejects(asUser(lead,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,`${company}/${wJob}/${owner}/x.pdf`]),/Invalid file location/);
  await assert.rejects(asUser(crewMover,"select public.add_job_document($1,$2,'work_order',$3)",[company,wJob,`${company}/${wJob}/${crewMover}/x.pdf`]),/crew leader or the office/);
- assert.equal((await asUser(owner,'select object_path from public.job_documents where job_id=$1',[wJob])).rows[0].object_path,ok);assert.equal((await asUser(crewMover,'select * from public.job_documents')).rows.length,0)});await test('Only the office records the deposit already paid',async()=>{await assert.rejects(asUser(lead,'select public.set_deposit_paid($1,$2,$3)',[company,wJob,1000]),/Office access/);const b=(await asUser(owner,'select public.set_deposit_paid($1,$2,$3) as b',[company,wJob,5000])).rows[0].b;assert.equal(Number(b.deposit_paid_cents),5000)});console.log(checks.length+' database checks passed');await db.close();
+ assert.equal((await asUser(owner,'select object_path from public.job_documents where job_id=$1',[wJob])).rows[0].object_path,ok);assert.equal((await asUser(crewMover,'select * from public.job_documents')).rows.length,0)});await test('Only the office records the deposit already paid',async()=>{await assert.rejects(asUser(lead,'select public.set_deposit_paid($1,$2,$3)',[company,wJob,1000]),/Office access/);const b=(await asUser(owner,'select public.set_deposit_paid($1,$2,$3) as b',[company,wJob,5000])).rows[0].b;assert.equal(Number(b.deposit_paid_cents),5000)});
+// Training portal (owner request 2026-11-29)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261130000000_training.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261130000000_training.sql',import.meta.url),'utf8'));
+const tVideo=uuid(900),tPdf=uuid(901),tPick=uuid(902),tNew=uuid(903);
+const pdfPath=`${company}/items/${tPdf}/handbook.pdf`,pickPath=`${company}/items/${tPick}/safety.mp4`;
+const ins=(u,id,extra)=>asUser(u,`insert into public.training_items(id,company_id,title,kind,video_url,object_path,file_name,audience,needs_signature) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,company,extra.title,extra.kind,extra.video_url??null,extra.object_path??null,extra.file_name??null,extra.audience??'all_crew',extra.needs_signature??false]);
+const myList=async u=>(await asUser(u,'select id,completed_at from public.my_training($1)',[company])).rows;
+await test('Training: only the office adds items; files go in the item folder; YouTube links only',async()=>{
+ await assert.rejects(ins(lead,tVideo,{title:'Welcome',kind:'video',video_url:'https://youtu.be/abc'}));
+ await ins(owner,tVideo,{title:'Welcome',kind:'video',video_url:'https://www.youtube.com/watch?v=abc'});
+ await assert.rejects(ins(owner,uuid(904),{title:'Bad link',kind:'video',video_url:'https://evil.test/v'}));
+ await assert.rejects(ins(owner,uuid(905),{title:'Wrong folder',kind:'document',object_path:`${company}/items/${tVideo}/x.pdf`,needs_signature:true}));
+ await assert.rejects(asUser(lead,"insert into storage.objects(bucket_id,name) values('training-files',$1)",[pdfPath]),undefined,'crew cannot upload items');
+ await asUser(owner,"insert into storage.objects(bucket_id,name) values('training-files',$1),('training-files',$2)",[pdfPath,pickPath]);
+ await ins(owner,tPdf,{title:'Employee handbook',kind:'document',object_path:pdfPath,file_name:'handbook.pdf',audience:'crew_leaders',needs_signature:true});
+ await ins(owner,tPick,{title:'Lifting safety',kind:'video',object_path:pickPath,file_name:'safety.mp4',audience:'selected'});
+ await asUser(owner,'insert into public.training_item_people(company_id,item_id,user_id) values($1,$2,$3)',[company,tPick,crewMover]);
+ await assert.rejects(asUser(lead,'insert into public.training_item_people(company_id,item_id,user_id) values($1,$2,$3)',[company,tPick,lead]))});
+await test('Training: each person sees only their items and files; other companies see nothing',async()=>{
+ assert.deepEqual((await myList(lead)).map(r=>r.id).sort(),[tVideo,tPdf].sort(),'leader: all crew + leaders');
+ assert.deepEqual((await myList(crewMover)).map(r=>r.id).sort(),[tVideo,tPick].sort(),'mover: all crew + picked');
+ assert.equal((await asUser(other,'select * from public.my_training($1)',[company])).rows.length,0);
+ assert.equal((await asUser(other,'select * from public.training_items')).rows.length,0);
+ assert.deepEqual((await asUser(crewMover,'select id from public.training_items order by id')).rows.map(r=>r.id),[tVideo,tPick].sort());
+ const files=async u=>(await asUser(u,"select name from storage.objects where bucket_id='training-files' order by name")).rows.map(r=>r.name);
+ assert.deepEqual(await files(lead),[pdfPath]);assert.deepEqual(await files(crewMover),[pickPath]);assert.equal((await files(other)).length,0)});
+await test('Training: a PDF needs name, signature and the signed copy; videos are just marked watched',async()=>{
+ const PNG='data:image/png;base64,'+'A'.repeat(200),mine=`${company}/signed/${lead}/handbook-signed.pdf`;
+ await assert.rejects(asUser(crewMover,'select public.complete_training($1,$2)',[company,tPdf]),/not assigned/);
+ await assert.rejects(asUser(lead,'select public.complete_training($1,$2)',[company,tPdf]),/full name/);
+ await assert.rejects(asUser(lead,'select public.complete_training($1,$2,$3,$4,$5)',[company,tPdf,'Lee Leader',PNG,mine]),/signed copy was not saved/);
+ await assert.rejects(asUser(lead,"insert into storage.objects(bucket_id,name) values('training-files',$1)",[`${company}/signed/${crewMover}/x.pdf`]),undefined,'not into someone else\'s folder');
+ await asUser(lead,"insert into storage.objects(bucket_id,name) values('training-files',$1)",[mine]);
+ await asUser(lead,'select public.complete_training($1,$2,$3,$4,$5)',[company,tPdf,'Lee Leader',PNG,mine]);
+ await asUser(lead,'select public.complete_training($1,$2,$3,$4,$5)',[company,tPdf,'Lee Leader',PNG,mine]);
+ await asUser(crewMover,'select public.complete_training($1,$2)',[company,tPick]);
+ const c=(await asUser(owner,'select item_id,user_id,signer_name,signed_object_path,item_title from public.training_completions order by item_title')).rows;
+ assert.deepEqual(c.map(r=>[r.item_title,r.user_id,r.signer_name,r.signed_object_path]),[['Employee handbook',lead,'Lee Leader',mine],['Lifting safety',crewMover,null,null]]);
+ assert.equal((await asUser(crewMover,'select * from public.training_completions')).rows.length,1,'crew see only their own');
+ assert.ok((await myList(lead)).find(r=>r.id===tPdf).completed_at);
+ assert.deepEqual((await asUser(owner,"select name from storage.objects where name like '%/signed/%'")).rows.map(r=>r.name),[mine],'office can open signed copies')});
+await test('Training: office progress list; new hires get "all crew" items automatically; archive and delete rules',async()=>{
+ await assert.rejects(asUser(lead,'select * from public.training_status($1)',[company]),/Office access/);
+ const s=(await asUser(owner,'select item_id,user_id,completed_at from public.training_status($1)',[company])).rows;
+ const crewCount=Number((await db.query(`select count(*) n from public.company_members where company_id='${company}' and active and role in ('crew_leader','mover')`)).rows[0].n);
+ assert.equal(s.filter(r=>r.item_id===tVideo).length,crewCount,'every active crew member, nobody from the office');assert.equal(s.filter(r=>r.item_id===tPdf&&r.completed_at).length,1);
+ const newHire=uuid(906);await db.exec(`INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('${newHire}','newhire@example.test',now()); INSERT INTO public.company_members(company_id,user_id,display_name,role) VALUES('${company}','${newHire}','New Hire','mover');`);
+ assert.deepEqual((await myList(newHire)).map(r=>r.id),[tVideo]);
+ assert.equal((await asUser(owner,'delete from public.training_items where id=$1 returning id',[tPdf])).rows.length,0,'completed items cannot be deleted');
+ await ins(owner,tNew,{title:'Draft',kind:'video',video_url:'https://youtu.be/x'});assert.equal((await asUser(owner,'delete from public.training_items where id=$1 returning id',[tNew])).rows.length,1);
+ await asUser(owner,'update public.training_items set active=false where id=$1',[tVideo]);assert.ok(!(await myList(lead)).some(r=>r.id===tVideo),'archived items disappear for crew');
+ assert.ok((await asUser(owner,'select 1 from public.training_items where id=$1',[tVideo])).rows.length,'office still sees archived')});
+console.log(checks.length+' database checks passed');await db.close();

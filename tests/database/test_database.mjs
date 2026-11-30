@@ -507,4 +507,50 @@ await test('Training: office progress list; new hires get "all crew" items autom
  await ins(owner,tNew,{title:'Draft',kind:'video',video_url:'https://youtu.be/x'});assert.equal((await asUser(owner,'delete from public.training_items where id=$1 returning id',[tNew])).rows.length,1);
  await asUser(owner,'update public.training_items set active=false where id=$1',[tVideo]);assert.ok(!(await myList(lead)).some(r=>r.id===tVideo),'archived items disappear for crew');
  assert.ok((await asUser(owner,'select 1 from public.training_items where id=$1',[tVideo])).rows.length,'office still sees archived')});
+
+// Wages and labor cost (owner request 2026-11-29)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201000000_wages.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201000000_wages.sql',import.meta.url),'utf8'));
+const pA=uuid(960),pB=uuid(961),pC=uuid(962),pD=uuid(963);
+await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,flat_rate_cents,minimum_minutes,billing_increment_minutes,actual_start_at,actual_end_at) VALUES
+('${pA}','${company}','${customer}','Pay A','2026-06-01','1 A','2 B','residential','completed',3,'hourly',12000,14500,NULL,120,15,'2026-06-01T13:00Z','2026-06-01T14:40Z'),
+('${pB}','${company}','${customer}','Pay B','2026-06-01','1 A','2 B','residential','completed',2,'hourly',12000,14500,NULL,120,15,'2026-06-01T18:00Z','2026-06-01T21:10Z'),
+('${pC}','${company}','${customer}','Pay C','2026-06-02','1 A','2 B','residential','completed',2,'hourly',12000,14500,NULL,120,15,'2026-06-02T13:00Z','2026-06-02T15:00Z'),
+('${pD}','${company}','${customer}','Pay D','2026-06-02','1 A','2 B','residential','completed',2,'flat',NULL,NULL,50000,120,15,'2026-06-02T17:00Z','2026-06-02T19:00Z');
+INSERT INTO public.job_assignments VALUES('${company}','${pA}','${lead}','Leader'),('${company}','${pA}','${crewMover}','Mo Mover'),('${company}','${pA}','${owner}','Owner'),
+('${company}','${pB}','${lead}','Leader'),('${company}','${pB}','${crewMover}','Mo Mover'),('${company}','${pC}','${lead}','Leader'),('${company}','${pD}','${lead}','Leader'),('${company}','${pD}','${crewMover}','Mo Mover');
+INSERT INTO public.payment_records(company_id,job_id,method,amount_cents,payment_date,tip_cents,recorded_by) VALUES('${company}','${pA}','cash',38500,'2026-06-01',3000,'${lead}');`);
+const setPay=(u,...a)=>asUser(owner,'select public.set_pay_structure($1,$2,$3,$4,$5,$6,$7,$8,$9)',[company,u,...a]);
+const cents=r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,typeof v==='string'&&/^\d+$/.test(v)?Number(v):v]));
+await test('Pay structures: office only, checked, dated; an old-style wage change keeps travel settings',async()=>{
+ await assert.rejects(asUser(lead,'select public.set_pay_structure($1,$2,$3,$4,$5)',[company,lead,'2026-01-01','hourly',5000]),/Office access/);
+ await assert.rejects(setPay(crewMover,'2026-01-01','percent',null,'none',60,null,2000),/percentage/);
+ await assert.rejects(setPay(lead,'2026-01-01','hourly',2000,'weekly',60,null,0),/travel/);
+ await setPay(lead,'2026-01-01','hourly',2000,'per_job',60,null,0);
+ await setPay(lead,'2026-06-02','hourly',2000,'per_day',60,null,0);
+ await setPay(crewMover,'2026-01-01','percent',null,'none',60,70,2000);
+ await asUser(owner,'select public.save_staff_profile($1,$2,$3)',[company,lead,JSON.stringify({hourly_rate_cents:2200,rate_effective_date:'2026-07-01'})]);
+ const r=(await db.query(`select pay_type,hourly_rate_cents,travel_basis,travel_minutes from public.staff_pay_rates where user_id='${lead}' and effective_date='2026-07-01'`)).rows[0];
+ assert.deepEqual(cents(r),{pay_type:'hourly',hourly_rate_cents:2200,travel_basis:'per_day',travel_minutes:60})});
+await test('Wages: billed hours + travel (per job, then per day), 70% + service charge - $20, owner $0, tips split evenly',async()=>{
+ const rows=(await asUser(owner,'select move_date::text d,customer_name c,CASE WHEN role=\'owner\' THEN \'Owner\' ELSE display_name END n,billed_minutes b,travel_minutes t,pay_cents p,tip_cents tip,pay_type pt,job_revenue_cents rev from public.labor_cost($1,$2,$3)',[company,'2026-06-01','2026-06-07'])).rows.map(cents);
+ const get=(c,n)=>rows.find(r=>r.c===c&&r.n===n);
+ assert.deepEqual([get('Pay A','Leader').b,get('Pay A','Leader').t,get('Pay A','Leader').p],[120,60,6000],'A: 2h minimum + 1h travel at $20');
+ assert.deepEqual([get('Pay B','Leader').b,get('Pay B','Leader').p],[195,8500],'B: 3h10 billed as 3h15 + 1h travel');
+ assert.equal(get('Pay A','Mo Mover').p,16800+12500,'70% of $240 labor + ($145 - $20)');
+ assert.equal(get('Pay B','Mo Mover').p,27300+12500);
+ assert.deepEqual([get('Pay A','Owner').p,get('Pay A','Owner').pt],[0,'salaried'],'owner counts as $0');
+ assert.deepEqual(['Leader','Mo Mover','Owner'].map(n=>get('Pay A',n).tip),[1000,1000,1000],'$30 tip split 3 ways');
+ assert.deepEqual([get('Pay C','Leader').t,get('Pay D','Leader').t],[60,0],'per-day travel: first job of the day only');
+ assert.equal(get('Pay D','Mo Mover').p,35000,'flat-rate job: 70% of the $500 flat rate');
+ assert.equal(get('Pay A','Leader').rev,38500,'revenue = $240 labor + $145 service charge')});
+await test('Wages: crew see only their own lines; labor cost is office only; unset pay is flagged',async()=>{
+ const mine=(await asUser(crewMover,'select customer_name,pay_cents from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-07'])).rows;
+ assert.deepEqual(mine.map(r=>r.customer_name),['Pay A','Pay B','Pay D']);
+ await assert.rejects(asUser(crewMover,'select * from public.labor_cost($1,$2,$3)',[company,'2026-06-01','2026-06-07']),/Office access/);
+ await assert.rejects(asUser(other,'select * from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-07']),/Company access/);
+ await assert.rejects(asUser(crewMover,'select * from public.my_wages($1,$2,$3)',[company,'2020-01-01','2026-06-07']),/shorter date range/);
+ await db.exec(`DELETE FROM public.staff_pay_rates WHERE user_id='${crewMover}'`);
+ const r=(await asUser(crewMover,'select pay_cents,no_pay_set from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-01'])).rows.map(cents);
+ assert.deepEqual(r[0],{pay_cents:0,no_pay_set:true})});
 console.log(checks.length+' database checks passed');await db.close();

@@ -12,10 +12,10 @@ export const usd2=(c:number|null|undefined)=>(Number(c??0)/100).toLocaleString('
 export const hours=(min:number)=>{const h=Math.floor(min/60),m=Math.round(min%60);return m?`${h}h ${String(m).padStart(2,'0')}m`:`${h}h`};
 const travelText=(p:Pick<PayStructure,'travel_basis'|'travel_minutes'>)=>p.travel_basis==='none'?'':` + ${hours(p.travel_minutes)} travel ${p.travel_basis==='per_job'?'per job':'per day'}`;
 
-/** "$20/h + 1h travel per job" or "70% of the job + service charge − $20". */
+/** "$20/h + 1h travel per job" or "70% of the job + service charge − $20 − crew pay". */
 export function describePay(p:PayStructure|null|undefined){
  if(!p)return 'Not set';
- if(p.pay_type==='percent')return `${Number(p.job_percent??0)}% of the job + service charge${p.service_charge_deduction_cents?` − ${usd(p.service_charge_deduction_cents)}`:''}`;
+ if(p.pay_type==='percent')return `${Number(p.job_percent??0)}% of the job + service charge${p.service_charge_deduction_cents?` − ${usd(p.service_charge_deduction_cents)}`:''} − crew pay`;
  return `${usd(p.hourly_rate_cents)}/h${travelText(p)}`;
 }
 

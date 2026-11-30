@@ -564,6 +564,21 @@ await test('Flat-rate jobs: pay is pending until the office types it in per pers
  assert.equal((await asUser(crewMover,'select * from public.job_crew_pay')).rows.length,0,'crew cannot read the pay table directly');
  await asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,JSON.stringify([{user_id:lead,amount_cents:null}])]);
  assert.equal((await line('Pay D',lead)).pend,true,'clearing it makes it pending again')});
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201020000_percent_minus_crew.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201020000_percent_minus_crew.sql',import.meta.url),'utf8'));
+await test('Percentage contractors: 70% of labor + (service charge - $20) - the hourly crew\'s pay on the same job',async()=>{
+ const line=async(c,u)=>cents((await asUser(owner,'select pay_cents p,crew_deduction_cents d,below_zero z from public.labor_cost($1,$2,$3) where customer_name=$4 and user_id=$5',[company,'2026-06-01','2026-06-07',c,u])).rows[0]);
+ assert.deepEqual(await line('Pay A',crewMover),{p:16800+12500-6000,d:6000,z:false},'A: $168 + $125 - Lee\'s $60 (2h + 1h travel); owner\'s $0 deducts nothing');
+ assert.deepEqual(await line('Pay B',crewMover),{p:27300+12500-8500,d:8500,z:false},'B: minus Lee\'s $85, travel included');
+ assert.equal((await line('Pay A',lead)).p,6000,'hourly crew are paid as before');
+ await db.exec(`UPDATE public.jobs SET discount_cents=5000 WHERE id='${pA}'`);assert.equal((await line('Pay A',crewMover)).p,23300,'discounts never reduce it');await db.exec(`UPDATE public.jobs SET discount_cents=0 WHERE id='${pA}'`);
+ await db.exec(`UPDATE public.payment_records SET tip_cents=90000 WHERE job_id='${pA}'`);assert.equal((await line('Pay A',crewMover)).p,23300,'tips are never deducted');await db.exec(`UPDATE public.payment_records SET tip_cents=3000 WHERE job_id='${pA}'`);
+ await db.exec(`UPDATE public.staff_pay_rates SET hourly_rate_cents=20000 WHERE user_id='${lead}' AND effective_date='2026-01-01'`);
+ assert.deepEqual(await line('Pay A',crewMover),{p:0,d:60000,z:true},'never below $0, and flagged');
+ await db.exec(`UPDATE public.staff_pay_rates SET hourly_rate_cents=2000 WHERE user_id='${lead}' AND effective_date='2026-01-01'`);
+ const mine=cents((await asUser(crewMover,'select pay_cents,percent_pay_cents,service_pay_cents,crew_deduction_cents from public.my_wages($1,$2,$3) where customer_name=$4',[company,'2026-06-01','2026-06-07','Pay A'])).rows[0]);
+ assert.deepEqual(mine,{pay_cents:23300,percent_pay_cents:16800,service_pay_cents:12500,crew_deduction_cents:6000},'the contractor sees the same numbers, worked out from the whole crew');
+ assert.equal(Number((await asUser(crewMover,'select pay_cents from public.my_wages($1,$2,$3) where customer_name=$4',[company,'2026-06-01','2026-06-07','Pay D'])).rows[0].pay_cents),25000,'flat-rate jobs still typed in')});
 await test('Wages: crew see only their own lines; labor cost is office only; unset pay is flagged',async()=>{
  const mine=(await asUser(crewMover,'select customer_name,pay_cents from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-07'])).rows;
  assert.deepEqual(mine.map(r=>r.customer_name),['Pay A','Pay B','Pay D']);

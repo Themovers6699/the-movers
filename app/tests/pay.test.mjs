@@ -5,7 +5,7 @@ test('Pay structure in plain words',()=>{
  assert.equal(describePay({pay_type:'hourly',hourly_rate_cents:2000,travel_basis:'per_job',travel_minutes:60,job_percent:null,service_charge_deduction_cents:0}),'$20/h + 1h travel per job');
  assert.equal(describePay({pay_type:'hourly',hourly_rate_cents:1850,travel_basis:'per_day',travel_minutes:90,job_percent:null,service_charge_deduction_cents:0}),'$18.50/h + 1h 30m travel per day');
  assert.equal(describePay({pay_type:'hourly',hourly_rate_cents:2000,travel_basis:'none',travel_minutes:60,job_percent:null,service_charge_deduction_cents:0}),'$20/h');
- assert.equal(describePay({pay_type:'percent',hourly_rate_cents:0,travel_basis:'none',travel_minutes:60,job_percent:70,service_charge_deduction_cents:2000}),'70% of the job + service charge − $20');
+ assert.equal(describePay({pay_type:'percent',hourly_rate_cents:0,travel_basis:'none',travel_minutes:60,job_percent:70,service_charge_deduction_cents:2000}),'70% of the job + service charge − $20 − crew pay');
  assert.equal(describePay(null),'Not set')});
 test('Hours and money',()=>{assert.equal(hours(195),'3h 15m');assert.equal(hours(60),'1h');assert.equal(hours(0),'0h');assert.equal(usd(29300),'$293');assert.equal(usd(8550),'$85.50')});
 test('Weeks run Monday to Sunday; months and years',()=>{

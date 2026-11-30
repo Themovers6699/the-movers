@@ -4,7 +4,7 @@ import {errorText} from './access';
 import {byPeriod,hours,LOOKBACK,periodEnd,periodStart,shiftPeriod,shortDate,usd2,type Period} from './pay';
 
 type Row={job_id:string;move_date:string;customer_name:string;crew_count:number;billed_minutes:number;travel_minutes:number;pay_type:string;
- hourly_pay_cents:number;percent_pay_cents:number;service_pay_cents:number;flat_pay_cents:number;pay_cents:number;tip_cents:number;no_pay_set:boolean;pay_pending:boolean};
+ percent_pay_cents:number;service_pay_cents:number;crew_deduction_cents:number;pay_cents:number;tip_cents:number;no_pay_set:boolean;pay_pending:boolean};
 const todayIn=(tz:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const VIEWS:[Period,string][]=[['week','Weekly'],['month','Monthly'],['year','Yearly']];
 
@@ -37,7 +37,7 @@ export default function Wages({companyId,timezone='America/Chicago'}:{companyId:
      <span className="wageamt"><b>{usd2(g.pay+g.tips)}</b><small className="muted">{usd2(g.pay)} pay · {usd2(g.tips)} tips</small></span><span aria-hidden="true">{open===g.start?'▴':'▾'}</span></button>
     {open===g.start&&<div className="tablewrap"><table className="wagetable"><thead><tr><th>Date</th><th>Job</th><th>Hours</th><th>Travel</th><th>Pay</th><th>Tips</th></tr></thead><tbody>
      {g.rows.map(r=><tr key={r.job_id}><td>{shortDate(r.move_date)}</td><td>{r.customer_name}</td><td>{hours(r.billed_minutes)}</td><td>{r.pay_type==='flat'?'—':r.travel_minutes?hours(r.travel_minutes):'—'}</td>
-      <td>{r.pay_pending?<span className="badge badge-pending">Pending</span>:<>{usd2(r.pay_cents)}{r.pay_type==='percent'&&<small className="muted"> ({usd2(r.percent_pay_cents)} + {usd2(r.service_pay_cents)} service)</small>}{r.pay_type==='flat'&&<small className="muted"> (flat-rate job)</small>}</>}</td><td>{usd2(r.tip_cents)}</td></tr>)}
+      <td>{r.pay_pending?<span className="badge badge-pending">Pending</span>:<>{usd2(r.pay_cents)}{r.pay_type==='percent'&&<small className="muted"> ({usd2(r.percent_pay_cents)} + {usd2(r.service_pay_cents)} service{Number(r.crew_deduction_cents)?` − ${usd2(r.crew_deduction_cents)} crew pay`:''})</small>}{r.pay_type==='flat'&&<small className="muted"> (flat-rate job)</small>}</>}</td><td>{usd2(r.tip_cents)}</td></tr>)}
     </tbody></table></div>}
    </article>)}</div>}
   </>}

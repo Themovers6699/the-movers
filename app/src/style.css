@@ -303,3 +303,6 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .kpis small{color:#778995;font-size:12px}
 tr.strong td{font-weight:700;border-top:2px solid #d5dee5}
 .payeditor{display:grid;gap:10px}
+.smallbtn{padding:6px 12px;font-size:13px;margin-left:6px}
+tr.payrow td{background:#fafbfc}
+.flatpay{display:grid;gap:10px;padding:6px 2px}

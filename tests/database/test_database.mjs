@@ -542,8 +542,25 @@ await test('Wages: billed hours + travel (per job, then per day), 70% + service 
  assert.deepEqual([get('Pay A','Owner').p,get('Pay A','Owner').pt],[0,'salaried'],'owner counts as $0');
  assert.deepEqual(['Leader','Mo Mover','Owner'].map(n=>get('Pay A',n).tip),[1000,1000,1000],'$30 tip split 3 ways');
  assert.deepEqual([get('Pay C','Leader').t,get('Pay D','Leader').t],[60,0],'per-day travel: first job of the day only');
- assert.equal(get('Pay D','Mo Mover').p,35000,'flat-rate job: 70% of the $500 flat rate');
  assert.equal(get('Pay A','Leader').rev,38500,'revenue = $240 labor + $145 service charge')});
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201010000_flat_job_pay.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261201010000_flat_job_pay.sql',import.meta.url),'utf8'));
+await test('Flat-rate jobs: pay is pending until the office types it in per person; only the office can, only for flat jobs',async()=>{
+ const line=async(c,u)=>cents((await asUser(owner,'select pay_cents p,pay_pending pend,pay_type pt,travel_minutes t,no_pay_set miss from public.labor_cost($1,$2,$3) where customer_name=$4 and user_id=$5',[company,'2026-06-01','2026-06-07',c,u])).rows[0]);
+ assert.deepEqual(await line('Pay D',crewMover),{p:0,pend:true,pt:'flat',t:0,miss:false},'pending, not "no pay set"');
+ assert.deepEqual(await line('Pay A',crewMover),{p:29300,pend:false,pt:'percent',t:0,miss:false},'hourly jobs unchanged');
+ const pay=JSON.stringify([{user_id:crewMover,amount_cents:25000},{user_id:lead,amount_cents:3000}]);
+ await assert.rejects(asUser(lead,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,pay]),/Office access/);
+ await assert.rejects(asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pA,pay]),/flat-rate jobs only/);
+ await assert.rejects(asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,JSON.stringify([{user_id:other,amount_cents:100}])]),/not on this job/);
+ await asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,pay]);
+ assert.deepEqual(await line('Pay D',crewMover),{p:25000,pend:false,pt:'flat',t:0,miss:false});
+ assert.deepEqual([(await line('Pay D',lead)).p,(await line('Pay C',lead)).t],[3000,60],'typed amount; per-day travel stays on the first hourly job');
+ const mine=(await asUser(crewMover,'select pay_cents from public.my_wages($1,$2,$3) where customer_name=$4',[company,'2026-06-01','2026-06-07','Pay D'])).rows.map(cents);
+ assert.equal(mine[0].pay_cents,25000,'crew see the typed amount');
+ assert.equal((await asUser(crewMover,'select * from public.job_crew_pay')).rows.length,0,'crew cannot read the pay table directly');
+ await asUser(owner,'select public.set_flat_job_pay($1,$2,$3)',[company,pD,JSON.stringify([{user_id:lead,amount_cents:null}])]);
+ assert.equal((await line('Pay D',lead)).pend,true,'clearing it makes it pending again')});
 await test('Wages: crew see only their own lines; labor cost is office only; unset pay is flagged',async()=>{
  const mine=(await asUser(crewMover,'select customer_name,pay_cents from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-07'])).rows;
  assert.deepEqual(mine.map(r=>r.customer_name),['Pay A','Pay B','Pay D']);

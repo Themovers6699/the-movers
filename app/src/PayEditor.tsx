@@ -44,7 +44,7 @@ export default function PayEditor({companyId,userId,name,history,today,salaried,
    <label>Percent of the job's hourly labor (%)<input inputMode="decimal" value={f.percent} onChange={e=>set({percent:e.target.value})}/></label>
    <label>Service charge minus ($)<input inputMode="decimal" value={f.keep} onChange={e=>set({keep:e.target.value})}/></label>
   </div>}
-  <p className="muted">{f.pay_type==='hourly'?'Paid for the same hours the customer is billed (minimum and rounding included), plus travel.':'Percent of the customer’s hourly rate × billed hours, plus the job’s service charge minus the amount above. Flat-rate jobs: percent of the flat rate.'} {example}</p>
+  <p className="muted">{f.pay_type==='hourly'?'Paid for the same hours the customer is billed (minimum and rounding included), plus travel.':'Percent of the customer’s hourly rate × billed hours, plus the job’s service charge minus the amount above.'} {example} Flat-rate jobs are different: you enter each person’s pay for the job on the Labor cost page.</p>
   <div className="fields"><label>Starts on<input type="date" value={f.from} onChange={e=>set({from:e.target.value})}/></label>
    <button type="button" className="primary" disabled={busy} onClick={save}>{busy?'Saving…':'Save pay'}</button></div>
   <p className="error" role="alert">{error}</p><p className="success" role="status">{msg}</p>

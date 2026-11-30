@@ -253,3 +253,31 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .chargebox{font-size:1.2rem;background:#fff6e0;border-radius:8px;padding:10px 14px;margin:4px 0}
 .photometa{font-size:.72rem;color:#55758a;display:block;padding:2px 4px}
 @media (max-width:520px){.methodbtns{grid-template-columns:repeat(2,1fr)}.timerow b{font-size:1rem}}
+
+/* Training portal */
+.trainingform{display:grid;gap:12px;border:1px solid #e1e6ea;background:#fafbfc;border-radius:10px;padding:16px;margin:10px 0 18px}
+.trainingform h3{margin:0}
+.trainingform textarea{font:inherit;padding:10px;border:1px solid #d5dee5;border-radius:6px;resize:vertical}
+.peoplepick{border:1px solid #d5dee5;border-radius:8px;padding:10px 14px;display:grid;gap:6px;max-height:260px;overflow:auto;background:white}
+.peoplepick legend{font-size:12px;font-weight:600;padding:0 4px}
+.traininglist{display:flex;flex-direction:column;gap:12px}
+.trainingcard{border:1px solid #d5dee5;border-left:6px solid #efbf49;border-radius:10px;background:white;padding:14px 16px}
+.trainingcard.archived{border-left-color:#9fb2c0;opacity:.75}
+.trainingcard p{margin:6px 0}
+.trainingtop{display:flex;align-items:center;gap:12px}
+.trainingicon{font-size:26px;line-height:1}
+.trainingtitle{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.trainingtitle b{font-size:17px;color:#1a3041}
+.progresslist{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid #eef2f5}
+.progresslist li{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #eef2f5}
+.buttonlink{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-weight:600}
+.bigbtn{width:100%;padding:16px 18px;font-size:17px;margin:8px 0}
+.trainingitem.done{border-left-color:#9fb2c0}
+.trainingitem .crewcardtop{display:flex;align-items:center;gap:6px}
+.trainingitem .crewcardtop .badge{margin-left:auto}
+.trainingbanner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff6e0;border-left:5px solid #dba931;border-radius:8px;padding:12px 14px;margin:0 0 14px;font-size:15px}
+.trainingbanner span[aria-hidden]{font-size:22px}
+.trainingbanner .primary{margin-left:auto;padding:10px 16px}
+.videobox{position:relative;width:100%;aspect-ratio:16/9;background:#10202c;border-radius:10px;overflow:hidden;margin:10px 0}
+.videobox iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.trainingvideo{display:block;width:100%;max-height:70vh;background:#10202c;border-radius:10px;margin:10px 0}

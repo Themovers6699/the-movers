@@ -3,10 +3,12 @@ import {supabase} from './supabase';
 import {roleLabel,errorText,type Role} from './access';
 import {formatPhone} from './phone';
 import {upcomingBirthdays,monthName,daysInMonth} from './birthdays';
+import PayEditor,{type PayRow} from './PayEditor';
+import {describePay} from './pay';
 
 type Member={user_id:string;display_name:string;role:Role;active:boolean};
 type Profile={user_id:string;phone:string|null;address_line:string|null;city:string|null;state:string|null;postal_code:string|null;worker_type:string|null;start_date:string|null;office_notes:string|null;emergency_contact_name:string|null;emergency_contact_phone:string|null;birthday_month:number|null;birthday_day:number|null;end_date:string|null;separation_reason:string|null;separation_note:string|null};
-type Rate={user_id:string;hourly_rate_cents:number;effective_date:string;created_by:string|null};
+type Rate=PayRow;
 type Directory={user_id:string;email:string;invite_pending:boolean;last_sign_in_at:string|null};
 
 const WORKER_TYPES:[string,string][]=[['1099_contractor','1099 contractor'],['w2_employee','W-2 employee'],['owner_salaried','Owner (salaried)']];
@@ -28,7 +30,7 @@ export default function Staff({companyId,myUserId,myRole,timezone='America/Chica
   Promise.all([
    supabase.from('company_members').select('user_id,display_name,role,active').eq('company_id',companyId).order('display_name'),
    supabase.from('staff_profiles').select('*').eq('company_id',companyId),
-   supabase.from('staff_pay_rates').select('user_id,hourly_rate_cents,effective_date,created_by').eq('company_id',companyId).order('effective_date',{ascending:false}),
+   supabase.from('staff_pay_rates').select('user_id,hourly_rate_cents,effective_date,created_by,pay_type,travel_basis,travel_minutes,job_percent,service_charge_deduction_cents').eq('company_id',companyId).order('effective_date',{ascending:false}),
    supabase.rpc('staff_directory',{target_company:companyId})
   ]).then(([m,p,r,d])=>{if(!live)return;const bad=[m,p,r,d].find(x=>x.error);if(bad?.error)throw bad.error;
    setMembers((m.data??[]) as Member[]);setProfiles(Object.fromEntries(((p.data??[]) as Profile[]).map(x=>[x.user_id,x])));
@@ -52,9 +54,9 @@ export default function Staff({companyId,myUserId,myRole,timezone='America/Chica
  const setActive=(on:boolean)=>setForm(f=>({...f,active:on,end_date:on?'':f.end_date||today,separation_reason:on?'':f.separation_reason,separation_note:on?'':f.separation_note}));
 
  async function save(e:React.FormEvent){e.preventDefault();if(busy||!sel)return;setBusy(true);setError('');setMessage('');
-  try{const wage=form.wage.trim();if(wage&&!/^\d+(\.\d{1,2})?$/.test(wage))throw Error('Enter the hourly wage as a number, e.g. 18 or 18.50');
-   const r=await supabase.rpc('save_staff_profile',{target_company:companyId,target_user:sel.user_id,payload:{display_name:form.display_name,role:form.role,active:form.active,worker_type:form.worker_type,phone:form.phone,address_line:form.address_line,city:form.city,state:form.state,postal_code:form.postal_code,start_date:form.start_date,office_notes:form.office_notes,emergency_contact_name:form.emergency_contact_name,emergency_contact_phone:form.emergency_contact_phone,birthday_month:form.birthday_month,birthday_day:form.birthday_day,end_date:form.end_date,separation_reason:form.separation_reason,separation_note:form.separation_note,hourly_rate_cents:wage?Math.round(Number(wage)*100):null,rate_effective_date:form.rate_effective_date}});
-   if(r.error)throw r.error;setMessage('Saved '+form.display_name.trim()+'.');setForm(f=>({...f,wage:''}));setRevision(n=>n+1);onChanged()}
+  try{// pay is saved separately by the Pay section (PayEditor)
+   const r=await supabase.rpc('save_staff_profile',{target_company:companyId,target_user:sel.user_id,payload:{display_name:form.display_name,role:form.role,active:form.active,worker_type:form.worker_type,phone:form.phone,address_line:form.address_line,city:form.city,state:form.state,postal_code:form.postal_code,start_date:form.start_date,office_notes:form.office_notes,emergency_contact_name:form.emergency_contact_name,emergency_contact_phone:form.emergency_contact_phone,birthday_month:form.birthday_month,birthday_day:form.birthday_day,end_date:form.end_date,separation_reason:form.separation_reason,separation_note:form.separation_note,hourly_rate_cents:null}});
+   if(r.error)throw r.error;setMessage('Saved '+form.display_name.trim()+'.');setRevision(n=>n+1);onChanged()}
   catch(e){setError(errorText(e,'Could not save this staff member.'))}finally{setBusy(false)}}
 
  async function changeEmail(){if(busy||!sel)return;const email=form.email.trim();if(email.toLowerCase()===(directory[sel.user_id]?.email??'').toLowerCase()){setMessage('The email is unchanged.');return}
@@ -95,13 +97,8 @@ export default function Staff({companyId,myUserId,myRole,timezone='America/Chica
      <label>Name<input maxLength={150} value={form.emergency_contact_name} onChange={e=>change('emergency_contact_name',e.target.value)}/></label>
      <label>Phone<input type="tel" value={form.emergency_contact_phone} onChange={e=>change('emergency_contact_phone',e.target.value)}/></label>
     </div>
-    <h3>Pay</h3>
-    <p>Current hourly wage: <b>{currentRate(sel.user_id)?money(currentRate(sel.user_id)!.hourly_rate_cents):'not set'}</b>{currentRate(sel.user_id)?' since '+currentRate(sel.user_id)!.effective_date:''}</p>
-    <div className="fields">
-     <label>New hourly wage ($)<input inputMode="decimal" value={form.wage} onChange={e=>change('wage',e.target.value)} placeholder="Leave blank to keep"/></label>
-     <label>Effective from<input type="date" value={form.rate_effective_date} onChange={e=>change('rate_effective_date',e.target.value)}/></label>
-    </div>
-    {ratesFor(sel.user_id).length>0&&<div className="tablewrap"><table><thead><tr><th>Effective from</th><th>Hourly wage</th><th>Set by</th></tr></thead><tbody>{ratesFor(sel.user_id).map(r=><tr key={r.effective_date}><td>{r.effective_date}</td><td>{money(r.hourly_rate_cents)}</td><td>{nameOf(r.created_by)}</td></tr>)}</tbody></table></div>}
+    <PayEditor key={sel.user_id+':'+revision} companyId={companyId} userId={sel.user_id} name={sel.display_name} history={ratesFor(sel.user_id)} today={today}
+     salaried={sel.role==='owner'||profiles[sel.user_id]?.worker_type==='owner_salaried'} nameOf={nameOf} onSaved={()=>setRevision(n=>n+1)}/>
     <h3>Office notes</h3>
     <label>Private notes (office only)<textarea maxLength={4000} rows={3} value={form.office_notes} onChange={e=>change('office_notes',e.target.value)}/></label>
     <button className="primary">{busy?'Saving…':'Save changes'}</button>
@@ -114,8 +111,8 @@ export default function Staff({companyId,myUserId,myRole,timezone='America/Chica
   <section className="panel"><div className="sectionheading"><h2>Staff</h2><label className="inlinecheck"><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/>Show inactive</label></div>
    <p>Click a person to view or edit their details, pay and access.</p>
    {birthdays.length>0&&<div className="notice"><b>Upcoming birthdays:</b> {birthdays.map(b=>b.name+' – '+monthName(b.month).slice(0,3)+' '+b.day+(b.inDays===0?' (today!)':b.inDays===1?' (tomorrow)':' (in '+b.inDays+' days)')).join(' · ')}</div>}
-   {loading?<p>Loading staff…</p>:<div className="tablewrap"><table className="clickable"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Phone</th><th>Email</th><th>Wage</th></tr></thead><tbody>
-    {visible.map(m=><tr key={m.user_id} tabIndex={0} className={m.user_id===selected?'selected':''} onClick={()=>open(m)} onKeyDown={e=>{if(e.key==='Enter')open(m)}}><td>{m.display_name}</td><td>{roleLabel(m.role)}</td><td><span className={'badge '+(!m.active?'badge-off':directory[m.user_id]?.invite_pending?'badge-pending':'badge-on')}>{status(m)}</span></td><td>{formatPhone(profiles[m.user_id]?.phone)||'—'}</td><td>{directory[m.user_id]?.email??'—'}</td><td>{currentRate(m.user_id)?money(currentRate(m.user_id)!.hourly_rate_cents)+'/h':'—'}</td></tr>)}
+   {loading?<p>Loading staff…</p>:<div className="tablewrap"><table className="clickable"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Phone</th><th>Email</th><th>Pay</th></tr></thead><tbody>
+    {visible.map(m=><tr key={m.user_id} tabIndex={0} className={m.user_id===selected?'selected':''} onClick={()=>open(m)} onKeyDown={e=>{if(e.key==='Enter')open(m)}}><td>{m.display_name}</td><td>{roleLabel(m.role)}</td><td><span className={'badge '+(!m.active?'badge-off':directory[m.user_id]?.invite_pending?'badge-pending':'badge-on')}>{status(m)}</span></td><td>{formatPhone(profiles[m.user_id]?.phone)||'—'}</td><td>{directory[m.user_id]?.email??'—'}</td><td>{m.role==='owner'?'Salaried':currentRate(m.user_id)?describePay(currentRate(m.user_id)):'—'}</td></tr>)}
    </tbody></table></div>}
   </section>
   <section className="panel"><h2>Invite a staff member</h2><p>Enter their name, email and role. They get an email from The Movers with a link to choose their own password. If they already have a login, access is granted right away.</p>

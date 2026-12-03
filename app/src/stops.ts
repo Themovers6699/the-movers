@@ -3,6 +3,9 @@ export type Stop={kind:'pickup'|'dropoff';address:string;location_type:string;be
 export const LOCATION_TYPES:[string,string][]=[['house','House'],['townhouse','Townhouse'],['apartment','Apartment'],['high_rise','High-rise'],['storage','Storage unit'],['office','Office'],['warehouse','Warehouse'],['retail','Retail'],['other','Other']];
 export const HAS_BEDROOMS=['house','townhouse','apartment','high_rise','other',''];
 export const emptyStop=(kind:'pickup'|'dropoff'):Stop=>({kind,address:'',location_type:'',bedrooms:'',floor:'',unit:'',access_notes:''});
+/** "+ Add another address": a new drop-off at the end. Existing addresses are never moved or changed (owner,
+ *  2026-12-02): the office changes a stop's type or order by hand, e.g. to make the 2nd address a pick-up. */
+export const addStop=(stops:Stop[]):Stop[]=>[...stops,emptyStop('dropoff')];
 /** Stored rows (numbers/nulls) → editable strings. */
 export function toStops(rows:{kind:string;address:string;location_type:string|null;bedrooms:number|null;floor:number|null;unit:string|null;access_notes:string|null}[]):Stop[]{
  return rows.map(r=>({kind:r.kind==='dropoff'?'dropoff':'pickup',address:r.address,location_type:r.location_type??'',bedrooms:r.bedrooms==null?'':String(r.bedrooms),floor:r.floor==null?'':String(r.floor),unit:r.unit??'',access_notes:r.access_notes??''}));

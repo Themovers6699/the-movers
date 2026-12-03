@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 // Editor for a job's 2–5 addresses ("stops"). First must be a pick-up, last a drop-off (shown live, enforced on save).
-import {emptyStop,stopProblems,minStops,LOCATION_TYPES,HAS_BEDROOMS,type Stop} from './stops';
+import {addStop,stopProblems,minStops,LOCATION_TYPES,HAS_BEDROOMS,type Stop} from './stops';
 export {emptyStop,toStops,stopProblems,minStops,bedroomLabel,LOCATION_TYPES,type Stop} from './stops';
 
 export default function StopsEditor({stops,onChange,disabled=false,serviceType='full_move'}:{stops:Stop[];onChange:(next:Stop[],addressChanged:boolean)=>void;disabled?:boolean;serviceType?:string}){
@@ -11,8 +11,8 @@ export default function StopsEditor({stops,onChange,disabled=false,serviceType='
  const set=(i:number,key:keyof Stop,value:string)=>onChange(stops.map((s,k)=>k===i?{...s,[key]:value}:s),key==='address');
  const move=(i:number,d:-1|1)=>{const n=[...stops];[n[i],n[i+d]]=[n[i+d],n[i]];onChange(n,true)};
  const remove=(i:number)=>{const a=stops[i].address.trim();if(a&&!window.confirm(`Remove stop ${i+1} (${a})?`))return;onChange(stops.filter((_,k)=>k!==i),true);setNotice(`Stop ${i+1}${a?' ('+a+')':''} removed.`)};
- // New stops go just before the final drop-off (e.g. a second pick-up at a storage unit).
- const add=()=>{const n=[...stops];n.splice(n.length-1,0,emptyStop('pickup'));onChange(n,true)};
+ // New stops are added at the end as a drop-off; nothing already entered changes (owner decision 2026-12-02).
+ const add=()=>{onChange(addStop(stops),true);setNotice(`Address ${stops.length+1} added as a drop-off. Change its type or use ↑ ↓ if needed.`)};
  return <div className="stops">
   {stops.map((s,i)=><div className={'stopcard '+s.kind} key={i}>
    <div className="stophead">

@@ -10,7 +10,9 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 // Requests:
 //  * office (signed-in owner/office admin): send one of the above for a job; or {mode:'schedule'} to turn the
 //    automatic thank-you emails on/off.
-//  * {mode:'scheduled'} from pg_cron with the x-movers-cron secret: thank-you emails due 24 hours after the move.
+//  * {mode:'scheduled'} from pg_cron with the x-movers-cron secret: day-before reminders (booked jobs moving
+//    tomorrow, from 10 AM, checklist PDF attached) and thank-you emails due 24 hours after the move.
+//  * office {kind:'reminder'} sends the day-before reminder now; {mode:'schedule',which:'review'|'premove'} switches.
 //  * {mode:'problem'} from the customer's problem page (link code, no login): saved in job_complaints and emailed
 //    to the office inbox with the customer as reply-to.
 // The gateway JWT check is off (config.toml) because cron and customers have no login; every mode checks its own key.
@@ -52,7 +54,18 @@ export function withUnit(address:string,unit:string|null){
 type Job={id:string;company_id:string;status:string;customer_id:string|null;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;pick_up_address:string;drop_off_address:string;crew_size:number;pricing_model:string;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;deposit_required_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
 type Stop={position:number;kind:string;address:string;unit:string|null};
 type Line={name:string;quantity:number;total_cents:number};
-export type Kind='estimate'|'proposal'|'review';
+export type Kind='estimate'|'proposal'|'review'|'reminder';
+/** The same checklist as a printable PDF (made by tools/docs/pre-move-checklist.cjs), attached to the reminder. */
+export const PREMOVE_PDF={path:'docs/pre-move-checklist.pdf',filename:'The-Movers-Pre-Move-Checklist.pdf'};
+/** Day-before-the-move checklist (owner's "Getting ready for your move" list, 2026-12-02; item 7 added as a suggestion). */
+export const PREMOVE_CHECKLIST:[string,string][]=[
+ ['Parking for our truck','Please make sure there is room for our truck to park in the driveway or on the street, as close to your door as possible.'],
+ ['Children and pets','For everyone’s safety, please keep children out of the rooms and doorways we are working in, and keep pets secured during pick-up and delivery.'],
+ ['Valuables and fragile items','Please remove any jewelry, cash, watches, guns, perfume and glass items from dressers and nightstands before the movers arrive.'],
+ ['Refrigerators','Please empty everything out of your refrigerator before we move it.'],
+ ['Grills','Please empty the ash and grease (including the grease trap) from your grill before the movers arrive.'],
+ ['Our trucks','For safety reasons, customers are not allowed inside our moving trucks.'],
+ ['Elevators and parking passes','Moving to or from an apartment or high-rise? Please reserve the elevator and loading area, and arrange any parking pass we will need.']];
 export type Content={kind:Kind;updated:boolean;paragraphs:string[];terms:string[]};
 /** Review pages (owner, 2026-11-28). */
 export const REVIEW_LINKS:[string,string][]=[
@@ -60,7 +73,7 @@ export const REVIEW_LINKS:[string,string][]=[
  ['Facebook','https://www.facebook.com/themoverstx/reviews'],
  ['Yelp','https://www.yelp.com/biz/the-movers-plano?osq=the+movers&override_cta=Get+pricing+%26+availability'],
  ['BBB','https://writeyour.review/3X7jWr2']];
-const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg','The Movers: Let’s get you moving'],proposal:['brand/email-proposal.jpg','The Movers: Time to move!'],review:['brand/email-review.jpg','Thanks for moving with The Movers!']};
+const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg','The Movers: Let’s get you moving'],proposal:['brand/email-proposal.jpg','The Movers: Time to move!'],review:['brand/email-review.jpg','Thanks for moving with The Movers!'],reminder:['brand/email-reminder.png','Moving day is almost here. You’re all set: your move date and arrival time are confirmed below.']};
 /** PDFs attached to every Written Proposal. The Limitation of Liability is page 2 of the paper contract (owner,
  *  2026-11-28); the crew's work order only asks the customer to initial that they received it. */
 export const PROPOSAL_PDFS=[
@@ -77,8 +90,9 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
   return {kind,updated:false,terms:[],paragraphs:[`Hi ${hi},`,
    `Thank you for choosing **THE MOVERS** for your move on **${mdy(job.move_date)}**! We hope everything arrived safely and that you're settling in well.`,
    'Reviews from customers like you help other families find a mover they can trust. Would you take a minute to share your experience?']}}
- if(updated)p.push(kind==='proposal'?'**THIS IS AN UPDATED WRITTEN PROPOSAL. IT REPLACES ANY EARLIER PROPOSAL FOR THIS MOVE.**':'**THIS IS AN UPDATED ESTIMATE. IT REPLACES ANY EARLIER ESTIMATE FOR THIS MOVE.**');
- p.push(`This is a ${kind==='proposal'?'written proposal':'moving estimate'} for **${name.toUpperCase()}** provided by **THE MOVERS**`);
+ if(kind==='reminder')p.push(`Hi ${(firstName||name).trim()},`,'Your move with **THE MOVERS** is **tomorrow**! Here are your move details and a short checklist to help everything go smoothly.');
+ else if(updated)p.push(kind==='proposal'?'**THIS IS AN UPDATED WRITTEN PROPOSAL. IT REPLACES ANY EARLIER PROPOSAL FOR THIS MOVE.**':'**THIS IS AN UPDATED ESTIMATE. IT REPLACES ANY EARLIER ESTIMATE FOR THIS MOVE.**');
+ if(kind!=='reminder')p.push(`This is a ${kind==='proposal'?'written proposal':'moving estimate'} for **${name.toUpperCase()}** provided by **THE MOVERS**`);
  const w=shortWindow(job.arrival_time,job.arrival_window_end);
  p.push(w?`**MOVE DATE & ARRIVAL WINDOW- ${mdy(job.move_date)} @ ${w}**`:`**MOVE DATE- ${mdy(job.move_date)} (ARRIVAL WINDOW TO BE CONFIRMED)**`);
  const list=stops.length?stops:[{position:1,kind:'pickup',address:job.pick_up_address,unit:null},{position:2,kind:'dropoff',address:job.drop_off_address,unit:null}].filter(s=>s.address);
@@ -86,6 +100,7 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
  for(const s of list){seen[s.kind]=(seen[s.kind]??0)+1;
   const label=list.length===1?'LOCATION':`${s.kind==='pickup'?'PICK-UP':'DROP-OFF'} LOCATION${count(s.kind)>1?' '+seen[s.kind]:''}`;
   p.push(`**${label}- ${withUnit(s.address,s.unit)}**`)}
+ if(kind==='reminder')return {kind,updated:false,paragraphs:p,terms:PREMOVE_CHECKLIST.map(([t,x])=>`**${t}.** ${x}`)};
  const dep=`**DEPOSIT REQUIRED-${dollars(job.deposit_required_cents,true)}**`;
  if(job.pricing_model==='flat')p.push(`This move will be completed by a **${job.crew_size}-MAN** crew for a **FLAT RATE OF ${dollars(job.flat_rate_cents)}**. ${dep}`);
  else{const sc=Number(job.service_charge_cents??0);
@@ -107,7 +122,7 @@ ${inner}
 </td></tr></table></td></tr></table></body></html>`;
 
 export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl:string|null=null){
- const subject=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
+ const subject=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is tomorrow! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
  const banner=`<img src="${esc(site)}${BANNER[c.kind][0]}" alt="${esc(BANNER[c.kind][1])}" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">`;
  let body:string;
  if(c.kind==='review'){
@@ -117,6 +132,11 @@ export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl
 ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041'):''}<p style="margin:4px 0 0 0;font-size:14px;">Or call us at <b>469-200-6699</b>, or simply reply to this email.</p></td></tr></table>`;
   body=c.paragraphs.slice(0,2).map(x=>P(rich(x))).join('\n')+problem+P(rich(c.paragraphs[2]??''))
    +REVIEW_LINKS.map(([n,u])=>button(u,`&#9733; Review us on ${esc(n)}`,'#1a3041','#ffffff')).join('');
+ }else if(c.kind==='reminder'){
+  const list=`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 20px 0;"><tr><td style="background:#f5f7f9;border-left:4px solid #1a3041;border-radius:6px;padding:16px 18px;">
+<p style="margin:0 0 10px 0;font-size:16px;"><b>GETTING READY FOR YOUR MOVE</b></p>
+<ol style="margin:0;padding-left:22px;font-size:15px;line-height:1.55;">${c.terms.map(t=>`<li style="margin:0 0 8px 0;">${rich(t)}</li>`).join('')}</ol></td></tr></table>`;
+  body=c.paragraphs.map(x=>P(rich(x))).join('\n')+list+P('The checklist is also attached as a PDF you can print or save.','font-size:14px;color:#555555;')+P('Questions, or has anything changed? Just reply to this email or call us at <b>469-200-6699</b>. See you tomorrow!');
  }else{
   const termsHtml=c.terms.length?`<div style="margin:4px 0 18px 0;font-size:14px;line-height:1.55;">${c.terms.map(t=>t?`<div><b>***</b> ${rich(t)}</div>`:'<div style="height:18px"></div>').join('')}</div>`:'';
   const agree=agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
@@ -124,7 +144,9 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree;
  }
  const html=page(banner+body+P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')+signature(site));
- const text=c.kind==='review'
+ const text=c.kind==='reminder'
+  ?[...c.paragraphs.map(plain),'','GETTING READY FOR YOUR MOVE (also attached as a PDF):',...c.terms.map((t,i)=>`${i+1}. ${plain(t)}`),'','Questions, or has anything changed? Reply to this email or call 469-200-6699. See you tomorrow!']
+  :c.kind==='review'
   ?[...c.paragraphs.slice(0,2),'','Questions or concerns regarding your move? Please tell us first. We read every message and will do our best to make it right. Message us directly:',problemUrl??'','(or call 469-200-6699, or reply to this email)','',c.paragraphs[2]??'',...REVIEW_LINKS.map(([n,u])=>`Review us on ${n}: ${u}`)].map(plain)
   :[...c.paragraphs.map(plain),'',...c.terms.map(t=>t?'*** '+plain(t):''),'',
    agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
@@ -149,12 +171,14 @@ type Admin=ReturnType<typeof createClient>;
 type Result={status:number;body:Record<string,unknown>};
 const resend=(key:string,payload:Record<string,unknown>)=>fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify(payload)});
 
-/** Sends the right email for one job and logs it. sentBy is null for automatic emails. */
-async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:string,reason:string,sentBy:string|null,site:string):Promise<Result>{
+/** Sends the right email for one job and logs it. sentBy is null for automatic emails. want='reminder' sends the
+ *  day-before-the-move checklist instead of the job's usual email (booked jobs only). */
+async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:string,reason:string,sentBy:string|null,site:string,want?:'reminder'):Promise<Result>{
  const jr=await admin.from('jobs').select('*').eq('company_id',companyId).eq('id',jobId).single();
  if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
  const job=jr.data as Job;
- const kind:Kind|null=job.status==='estimate'?'estimate':job.status==='booked'?'proposal':job.status==='completed'?'review':null;
+ if(want==='reminder'&&job.status!=='booked')return {status:400,body:{error:'The day-before reminder is for booked jobs only'}};
+ const kind:Kind|null=want==='reminder'?'reminder':job.status==='estimate'?'estimate':job.status==='booked'?'proposal':job.status==='completed'?'review':null;
  if(!kind)return {status:400,body:{error:'Emails can be sent for estimates, booked jobs and completed jobs only'}};
  const cr=job.customer_id?await admin.from('customers').select('first_name,last_name,name,email,email_opt_out').eq('company_id',companyId).eq('id',job.customer_id).single():{data:null,error:null};
  const to=(cr.data?.email??'').trim();
@@ -178,6 +202,12 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
   const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content,to_email:to,sent_by:sentBy}).select('id').single();
   if(ins.error||!ins.data)return {status:500,body:{error:'Could not save the proposal. Nothing was sent.'}};
   proposalId=ins.data.id;
+ }
+ if(kind==='reminder'){
+  const pdf=await fetch(site+PREMOVE_PDF.path,{signal:AbortSignal.timeout(15000)}).catch(()=>null);
+  const bytes=pdf?.ok?new Uint8Array(await pdf.arrayBuffer()):null;
+  if(!bytes||bytes.length<1000||bytes.length>10_000_000)return {status:502,body:{error:'Could not load the checklist PDF to attach. Nothing was sent; try again.'}};
+  attachments=[{filename:PREMOVE_PDF.filename,content:b64(bytes)}];
  }
  if(kind==='review'){
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));problemUrl=site+'?problem='+token;linkHash=await sha256hex(token);
@@ -247,9 +277,11 @@ export async function handler(req:Request){
   if(data.mode==='scheduled'){
    const ok=await admin.rpc('cron_secret_ok',{secret:req.headers.get('x-movers-cron')??''});
    if(ok.error||ok.data!==true)return reply({error:'Not allowed'},403);
-   const due=await admin.rpc('due_review_jobs',{max_rows:20});
-   if(due.error)return reply({error:'Could not list due emails'},500);
-   const results=[];for(const d of (due.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_24h',null,siteOf(String(data.site??'')))).status);
+   const [due,soon]=await Promise.all([admin.rpc('due_review_jobs',{max_rows:20}),admin.rpc('due_reminder_jobs',{max_rows:20})]);
+   if(due.error||soon.error)return reply({error:'Could not list due emails'},500);
+   const site=siteOf(String(data.site??''));const results=[];
+   for(const d of (soon.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_day_before',null,site,'reminder')).status);
+   for(const d of (due.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_24h',null,site)).status);
    return reply({ok:true,sent:results.filter(s=>s===200).length,failed:results.filter(s=>s!==200).length});
   }
 
@@ -299,13 +331,14 @@ export async function handler(req:Request){
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 
   if(data.mode==='schedule'){
-   const r=await admin.rpc('configure_review_schedule',{target_company:data.company_id,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
+   const which=data.which==='premove'?'premove':'review';
+   const r=await admin.rpc('configure_email_schedule',{target_company:data.company_id,which,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
    if(r.error)return reply({error:'Could not change the automatic emails setting.'},500);
    return reply({ok:true,enabled:data.enabled===true,result:r.data});
   }
   if(!uuid(data.job_id))return reply({error:'Invalid company or job'},400);
   const reason=['date_changed','booked','manual'].includes(data.reason)?data.reason:'manual';
-  const r=await sendForJob(admin,resendKey,data.company_id,data.job_id,reason,verified.data.user.id,siteOf(origin));
+  const r=await sendForJob(admin,resendKey,data.company_id,data.job_id,reason,verified.data.user.id,siteOf(origin),data.kind==='reminder'?'reminder':undefined);
   return reply(r.body,r.status);
  }catch{return reply({error:'Could not send the email. Check Edge Function logs.'},500)}
 }

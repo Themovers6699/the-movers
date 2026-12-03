@@ -588,4 +588,31 @@ await test('Wages: crew see only their own lines; labor cost is office only; uns
  await db.exec(`DELETE FROM public.staff_pay_rates WHERE user_id='${crewMover}'`);
  const r=(await asUser(crewMover,'select pay_cents,no_pay_set from public.my_wages($1,$2,$3)',[company,'2026-06-01','2026-06-01'])).rows.map(cents);
  assert.deepEqual(r[0],{pay_cents:0,no_pay_set:true})});
+
+// Day-before reminder (owner request 2026-12-02)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261202000000_premove_reminder.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261202000000_premove_reminder.sql',import.meta.url),'utf8'));
+await test('Day-before reminder: booked jobs moving tomorrow, from 10 AM company time, once, only when switched on',async()=>{
+ // Company clock set to noon today, whatever time the tests run.
+ const utc=new Date().getUTCHours(),n=utc-12,tz=n>=0?`Etc/GMT+${n}`:`Etc/GMT${n}`;
+ await db.exec(`UPDATE public.companies SET timezone='${tz}' WHERE id='${company}'`);
+ const tomorrow=(await db.query(`select ((now() at time zone '${tz}')::date+1)::text d`)).rows[0].d;
+ const cust=uuid(970),rA=uuid(971),rB=uuid(972),rC=uuid(973);
+ await db.exec(`INSERT INTO public.customers(id,company_id,name,email) VALUES('${cust}','${company}','Remind Me','remind@example.test');
+ INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
+ ('${rA}','${company}','${cust}','Remind Me','${tomorrow}','1 A','2 B','residential','booked',2,'hourly',12000,14500),
+ ('${rB}','${company}','${cust}','Remind Me','${tomorrow}','1 A','2 B','residential','cancelled',2,'hourly',12000,14500),
+ ('${rC}','${company}','${cust}','Remind Me',('${tomorrow}'::date+1),'1 A','2 B','residential','booked',2,'hourly',12000,14500);`);
+ const due=async()=>(await db.query('select job_id from public.due_reminder_jobs(50)')).rows.map(r=>r.job_id).filter(id=>[rA,rB,rC].includes(id));
+ assert.deepEqual(await due(),[],'switched off: nothing');
+ assert.equal((await db.query('select public.configure_email_schedule($1,$2,$3,$4,$5) r',[company,'premove',true,'x','y'])).rows[0].r,'saved (no scheduler here)');
+ assert.deepEqual(await due(),[rA],'booked and moving tomorrow only (not cancelled, not the day after)');
+ await db.exec(`INSERT INTO public.customer_emails(company_id,job_id,customer_id,to_email,kind,reason,subject,status) VALUES('${company}','${rA}','${cust}','remind@example.test','reminder','auto_day_before','Your move is tomorrow!','sent')`);
+ assert.deepEqual(await due(),[],'sent once');
+ assert.equal((await db.query(`select auto_review_emails a,auto_premove_emails p from public.company_settings where company_id='${company}'`)).rows[0].p,true);
+ await db.query('select public.configure_email_schedule($1,$2,$3,$4,$5)',[company,'review',true,'x','y']);
+ assert.deepEqual(Object.values((await db.query(`select auto_review_emails a,auto_premove_emails p from public.company_settings where company_id='${company}'`)).rows[0]),[true,true],'each switch is separate');
+ await assert.rejects(db.query('select public.configure_email_schedule($1,$2,$3,$4,$5)',[company,'other',true,'x','y']),/Unknown automatic email/);
+ await assert.rejects(asUser(owner,'select * from public.due_reminder_jobs(5)'),'not callable from the app');
+ await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
 console.log(checks.length+' database checks passed');await db.close();

@@ -2,19 +2,34 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 
-/** Settings: automatic thank-you & review emails 24 hours after each move. */
+type Which='review'|'premove';
+const COPY:Record<Which,{title:string;label:string;on:string;off:string;body:React.ReactNode}>={
+ premove:{title:'Day-before reminder email',label:'Automatic day-before reminders',
+  on:'On. Booked customers get the reminder and checklist the day before their move, from 10 AM.',off:'Off. You can still send it by hand from a booked job.',
+  body:<>Send booked customers a reminder <b>the day before their move</b> (from 10 AM): their move date, arrival window and addresses, plus the <b>“Getting ready for your move”</b> checklist, with the checklist also attached as a PDF. Once per move date. A job moved to a new date gets a new reminder.</>},
+ review:{title:'Thank-you & review emails',label:'Automatic thank-you emails',
+  on:'On. Customers get the thank-you email about 24 hours after the crew finishes their move.',off:'Off. You can still send it by hand from a completed job.',
+  body:<>Send the thank-you email automatically <b>24 hours after the crew finishes a move</b>. It goes out between 9 AM and 7 PM, once per move, and never to customers who opted out of emails. It invites the customer to message you first with any questions or concerns, then shows your Google, Facebook, Yelp and BBB review links.</>},
+};
+
+/** Settings: the automatic customer emails (day-before reminder, thank-you & review). */
 export default function ReviewSettings({companyId}:{companyId:string}){
+ return <><AutoEmail companyId={companyId} which="premove"/><AutoEmail companyId={companyId} which="review"/></>;
+}
+
+function AutoEmail({companyId,which}:{companyId:string;which:Which}){
+ const col=which==='review'?'auto_review_emails':'auto_premove_emails',c=COPY[which];
  const [on,setOn]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- useEffect(()=>{supabase.from('company_settings').select('auto_review_emails').eq('company_id',companyId).single().then(r=>{if(r.error)setError(errorText(r.error,'Could not load the setting.'));else setOn(!!r.data.auto_review_emails)})},[companyId]);
+ useEffect(()=>{supabase.from('company_settings').select(col).eq('company_id',companyId).single().then(r=>{if(r.error)setError(errorText(r.error,'Could not load the setting.'));else setOn(!!(r.data as Record<string,unknown>)[col])})},[companyId,col]);
  async function set(next:boolean){if(busy||next===on)return;setBusy(true);setError('');setMessage('');
-  try{const r=await supabase.functions.invoke('movers-customer-email',{body:{mode:'schedule',company_id:companyId,enabled:next}});
+  try{const r=await supabase.functions.invoke('movers-customer-email',{body:{mode:'schedule',which,company_id:companyId,enabled:next}});
    if(r.error){let m='Could not change the setting.';try{const b=await r.error.context.json();m=b.error??m}catch{/* keep generic */}throw Error(m)}
-   setOn(next);setMessage(next?'On. Customers get the thank-you email about 24 hours after the crew finishes their move.':'Off. You can still send it by hand from a completed job.')}
+   setOn(next);setMessage(next?c.on:c.off)}
   catch(e){setError(errorText(e,'Could not change the setting.'))}finally{setBusy(false)}}
  return <section className="panel">
-  <div className="sectionheading"><h2>Thank-you &amp; review emails</h2></div>
-  <p>Send the thank-you email automatically <b>24 hours after the crew finishes a move</b>. It goes out between 9 AM and 7 PM, once per move, and never to customers who opted out of emails. It invites the customer to message you first with any questions or concerns, then shows your Google, Facebook, Yelp and BBB review links.</p>
-  <div className="field"><span className="fieldlabel">Automatic thank-you emails</span><div className="miniswitch" role="group" aria-label="Automatic thank-you emails"><button type="button" className="yes" aria-pressed={on===true} disabled={busy||on===null} onClick={()=>set(true)}>On</button><button type="button" className="no" aria-pressed={on===false} disabled={busy||on===null} onClick={()=>set(false)}>Off</button></div></div>
+  <div className="sectionheading"><h2>{c.title}</h2></div>
+  <p>{c.body}</p>
+  <div className="field"><span className="fieldlabel">{c.label}</span><div className="miniswitch" role="group" aria-label={c.label}><button type="button" className="yes" aria-pressed={on===true} disabled={busy||on===null} onClick={()=>set(true)}>On</button><button type="button" className="no" aria-pressed={on===false} disabled={busy||on===null} onClick={()=>set(false)}>Off</button></div></div>
   <p className="error" role="alert">{error}</p><p className="success" role="status">{message}</p>
  </section>;
 }

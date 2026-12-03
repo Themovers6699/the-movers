@@ -1,4 +1,11 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {stopProblems,emptyStop,toStops,bedroomLabel,minStops} from '../src/stops.ts';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {stopProblems,emptyStop,toStops,bedroomLabel,minStops,addStop} from '../src/stops.ts';
+test('Adding an address appends a drop-off at the end and never changes the addresses already entered',()=>{
+ const a={...emptyStop('pickup'),address:'1 Elm St'},b={...emptyStop('dropoff'),address:'9 Oak Ave'};
+ const three=addStop([a,b]);
+ assert.deepEqual(three.map(s=>[s.kind,s.address]),[['pickup','1 Elm St'],['dropoff','9 Oak Ave'],['dropoff','']],'2nd address stays a drop-off in 2nd place');
+ const four=addStop(three);assert.deepEqual(four.map(s=>s.kind),['pickup','dropoff','dropoff','dropoff']);
+ assert.deepEqual(stopProblems(four),[],'still valid: first is a pick-up, last a drop-off');
+ assert.deepEqual(addStop([a]).map(s=>s.kind),['pickup','dropoff'],'a single-address job gets its drop-off')});
 const p=emptyStop('pickup'),d=emptyStop('dropoff');
 test('Correct order has no warnings',()=>{assert.deepEqual(stopProblems([p,d]),[]);assert.deepEqual(stopProblems([p,p,d]),[]);assert.deepEqual(stopProblems([p,d,d]),[])});
 test('Wrong order is reported right away, both ends',()=>{assert.match(stopProblems([d,p])[0],/first address must be a pick-up/);assert.match(stopProblems([d,p])[1],/last address must be a drop-off/);assert.equal(stopProblems([p,p]).length,1)});

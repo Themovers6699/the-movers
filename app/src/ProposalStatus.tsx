@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import EmailPrompt from './EmailPrompt';
+import TextReminder from './TextReminder';
 
 type Row={id:string;to_email:string;sent_at:string;agreed_at:string|null;agreed_name:string|null;content:{updated?:boolean}};
 type Mail={id:string;subject:string;to_email:string;status:string;error:string|null;created_at:string;kind:string};
@@ -22,6 +23,7 @@ export default function ProposalStatus({companyId,jobId,status,customerName,hasE
   {remind&&<EmailPrompt companyId={companyId} jobId={jobId} kind="reminder" reason="manual" customerName={customerName} onClose={()=>{setRemind(false);setRev(r=>r+1)}}/>}
   {booked&&<p className="muted">{reminderSent?<>✓ Day-before reminder sent {when(reminderSent.created_at)}. </>:'The day-before reminder (with the checklist) goes out automatically when it’s switched on under Pricing. '}
    <button type="button" className="linkbtn" disabled={!hasEmail} onClick={()=>setRemind(true)}>{reminderSent?'Send it again':'Send day-before reminder now'}</button></p>}
+  {(booked||status==='estimate')&&<TextReminder companyId={companyId} jobId={jobId} booked={booked}/>}
   {problems>0&&<p className="warning">⚠ <b>The customer reported a problem</b> with this move. See <b>Complaints</b> in the menu.</p>}{!hasEmail&&<p className="warning">This customer has no email address. Add one above to send emails.</p>}
   {!latest?done?null:<p className="muted">{booked?'No Written Proposal has been sent for this job yet.':'The Written Proposal is sent once the job is booked.'}</p>
   :latest.agreed_at?<p className="agreed">✓ <b>Agreed</b> by <b>{latest.agreed_name}</b> on {when(latest.agreed_at)}</p>

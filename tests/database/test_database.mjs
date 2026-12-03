@@ -615,4 +615,61 @@ await test('Day-before reminder: booked jobs moving tomorrow, from 10 AM company
  await assert.rejects(db.query('select public.configure_email_schedule($1,$2,$3,$4,$5)',[company,'other',true,'x','y']),/Unknown automatic email/);
  await assert.rejects(asUser(owner,'select * from public.due_reminder_jobs(5)'),'not callable from the app');
  await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
+
+// Day-before TEXT (owner request 2026-12-02)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261203000000_premove_texts.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261203000000_premove_texts.sql',import.meta.url),'utf8'));
+const tCust=uuid(980),tJob=uuid(981),tNoConsent=uuid(982),tCust2=uuid(983);
+await test('Texting permission: only the office can tick it; it records who and when; it can be removed',async()=>{
+ await db.exec(`INSERT INTO public.customers(id,company_id,name,email,phone) VALUES('${tCust}','${company}','Text Me','textme@example.test','+14695550123'),('${tCust2}','${company}','No Texts','notext@example.test','+14695550124')`);
+ await assert.rejects(asUser(lead,'select public.set_customer_sms_consent($1,$2,true)',[company,tCust]),/Office access/);
+ await asUser(owner,'select public.set_customer_sms_consent($1,$2,true)',[company,tCust]);
+ const c=(await asUser(owner,'select sms_consent_source s,sms_consent_by b,sms_consent_at is not null a from public.customers where id=$1',[tCust])).rows[0];
+ assert.deepEqual(c,{s:'office',b:owner,a:true});
+ await asUser(owner,'select public.set_customer_sms_consent($1,$2,false)',[company,tCust]);
+ assert.equal((await db.query('select sms_consent_at from public.customers where id=$1',[tCust])).rows[0].sms_consent_at,null);
+ await asUser(owner,'select public.set_customer_sms_consent($1,$2,true)',[company,tCust])});
+await test('Written Proposal: the optional "text me" box records permission; agreeing without it does not',async()=>{
+ const pj=uuid(984),pj2=uuid(985),tk='E'.repeat(43),tk2='F'.repeat(43),cA=uuid(986);
+ await db.exec(`INSERT INTO public.customers(id,company_id,name,email,phone) VALUES('${cA}','${company}','Opt In','optin@example.test','+14695550125');
+ INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
+ ('${pj}','${company}','${cA}','Opt In','2028-05-05','1 A','2 B','residential','booked',2,'hourly',12000,14500),('${pj2}','${company}','${tCust2}','No Texts','2028-05-06','1 A','2 B','residential','booked',2,'hourly',12000,14500);`);
+ for(const [t,j] of [[tk,pj],[tk2,pj2]])await db.query("insert into public.job_proposals(company_id,job_id,token_hash,content,to_email) values($1,$2,encode(sha256(convert_to($3,'UTF8')),'hex'),'{}','x@example.test')",[company,j,t]);
+ await asAnon('select public.agree_to_proposal($1,$2,$3,$4)',[tk,'Opt In','test',true]);
+ await asAnon('select public.agree_to_proposal($1,$2,$3)',[tk2,'No Texts','test']);
+ const r=(await db.query(`select id,sms_consent_source s from public.customers where id in ('${cA}','${tCust2}') order by name`)).rows;
+ assert.deepEqual(r.map(x=>x.s),[null,'proposal'],'No Texts: none; Opt In: from the proposal page');
+ assert.equal((await asUser(owner,'select agreed_sms from public.job_proposals where job_id=$1',[pj])).rows[0].agreed_sms,true)});
+await test('Day-before texts: switched on, booked tomorrow, phone + permission, not STOPped, once (failed ones retry)',async()=>{
+ const utc=new Date().getUTCHours(),n=utc-12,tz=n>=0?`Etc/GMT+${n}`:`Etc/GMT${n}`;
+ await db.exec(`UPDATE public.companies SET timezone='${tz}' WHERE id='${company}'`);
+ const tomorrow=(await db.query(`select ((now() at time zone '${tz}')::date+1)::text d`)).rows[0].d;
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
+ ('${tJob}','${company}','${tCust}','Text Me','${tomorrow}','1 A','2 B','residential','booked',2,'hourly',12000,14500),
+ ('${tNoConsent}','${company}','${tCust2}','No Texts','${tomorrow}','1 A','2 B','residential','booked',2,'hourly',12000,14500);`);
+ const due=async()=>(await db.query('select job_id from public.due_reminder_texts(50)')).rows.map(r=>r.job_id).filter(id=>[tJob,tNoConsent].includes(id));
+ assert.deepEqual(await due(),[],'switch off');
+ await db.query('select public.configure_email_schedule($1,$2,$3,$4,$5)',[company,'premove_text',true,'x','y']);
+ assert.deepEqual(await due(),[tJob],'only the customer who agreed to texts');
+ const log=st=>db.exec(`INSERT INTO public.customer_texts(company_id,job_id,customer_id,to_phone,kind,reason,body,status) VALUES('${company}','${tJob}','${tCust}','+14695550123','reminder','auto_day_before','x','${st}')`);
+ await log('failed');assert.deepEqual(await due(),[tJob],'a failed text is retried');
+ await log('sent');assert.deepEqual(await due(),[],'sent once');
+ await db.exec(`DELETE FROM public.customer_texts WHERE job_id='${tJob}'`);
+ await db.exec(`INSERT INTO public.sms_suppressions(company_id,phone,blocked) VALUES('${company}','+14695550123',true)`);
+ assert.deepEqual(await due(),[],'never to someone who replied STOP');
+ await db.exec(`DELETE FROM public.sms_suppressions WHERE phone='+14695550123'`);
+ await assert.rejects(asUser(owner,'select * from public.due_reminder_texts(5)'),'server only');
+ await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
+await test('Customer STOP replies are recorded; unknown numbers are ignored; delivery updates never go backwards; office-only log',async()=>{
+ const id=(await db.query(`INSERT INTO public.customer_texts(company_id,job_id,customer_id,to_phone,kind,reason,body,status) VALUES('${company}','${tJob}','${tCust}','+14695550123','reminder','manual','x','reserved') RETURNING id`)).rows[0].id;
+ const sid='SM'+'a'.repeat(32);
+ await db.query('select public.finish_customer_text($1,$2,$3)',[id,sid,'delivered']);
+ await db.query('select public.finish_customer_text($1,$2,$3)',[id,sid,'sent']);
+ assert.equal((await db.query('select status from public.customer_texts where id=$1',[id])).rows[0].status,'delivered');
+ await db.query('select public.record_sms_test_reply($1,$2,$3,$4,$5)',[company,'SM'+'b'.repeat(32),'+14695550123','STOP','STOP']);
+ assert.equal((await db.query(`select blocked from public.sms_suppressions where phone='+14695550123'`)).rows[0].blocked,true);
+ await db.query('select public.record_sms_test_reply($1,$2,$3,$4,$5)',[company,'SM'+'c'.repeat(32),'+14695559999','STOP','STOP']);
+ assert.equal((await db.query(`select count(*)::int n from public.sms_suppressions where phone='+14695559999'`)).rows[0].n,0,'numbers we never texted are ignored');
+ assert.equal((await asUser(lead,'select * from public.customer_texts')).rows.length,0);assert.ok((await asUser(owner,'select * from public.customer_texts')).rows.length>0);
+ await db.exec(`DELETE FROM public.sms_suppressions WHERE phone='+14695550123'`)});
 console.log(checks.length+' database checks passed');await db.close();

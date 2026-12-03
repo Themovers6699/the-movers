@@ -16,6 +16,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 //  * {mode:'problem'} from the customer's problem page (link code, no login): saved in job_complaints and emailed
 //    to the office inbox with the customer as reply-to.
 // The gateway JWT check is off (config.toml) because cron and customers have no login; every mode checks its own key.
+//  * Day-before TEXT (Twilio, same secrets as movers-sms-admin): scheduled with the reminders, or office {channel:'text'}.
 // Secrets: RESEND_API_KEY (required). Optional: CUSTOMER_EMAIL_FROM, CUSTOMER_REPLY_TO, OFFICE_EMAIL, APP_SITE_URL.
 
 const env=(name:string)=>Deno.env.get(name)??'';
@@ -55,6 +56,57 @@ type Job={id:string;company_id:string;status:string;customer_id:string|null;cust
 type Stop={position:number;kind:string;address:string;unit:string|null};
 type Line={name:string;quantity:number;total_cents:number};
 export type Kind='estimate'|'proposal'|'review'|'reminder';
+// ---- Day-before TEXT (owner request 2026-12-02): plain characters only, never more than 2 Twilio segments.
+const GSM='@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà',GSM_EXT='^{}\\[~]|€';
+/** Characters and Twilio segments: 160 for one plain-text segment, 153 each when split; any other character
+ *  switches the whole text to Unicode (70, then 67 per segment). */
+export function smsSegments(t:string){
+ let n=0;for(const c of t){if(GSM.includes(c))n++;else if(GSM_EXT.includes(c))n+=2;else{const u=[...t].length;return {plain:false,chars:u,segments:u<=70?1:Math.ceil(u/67)}}}
+ return {plain:true,chars:n,segments:n<=160?1:Math.ceil(n/153)};
+}
+/** The owner's text (2026-12-02), with a 1-segment fallback if a long date or window ever pushes it past 2 segments. */
+export function buildReminderText(job:{move_date:string;arrival_time:string|null;arrival_window_end:string|null}){
+ const day=new Date(job.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})+' '+mdy(job.move_date).slice(0,5);
+ const w=shortWindow(job.arrival_time,job.arrival_window_end)||'TBD';
+ const full=`The Movers: Your move is tomorrow, ${day}, arrival ${w}. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out`;
+ const s=smsSegments(full);if(s.plain&&s.segments<=2)return full;
+ return `The Movers: Your move is tomorrow, ${day}, arrival ${w}. Your checklist is in your email. Questions? 469-200-6699. Reply STOP to opt out`;
+}
+const twilio=()=>{const sid=env('TWILIO_ACCOUNT_SID'),token=env('TWILIO_AUTH_TOKEN'),from=env('TWILIO_FROM_NUMBER'),service=env('TWILIO_MESSAGING_SERVICE_SID');
+ return /^AC[a-f0-9]{32}$/i.test(sid)&&token&&/^\+1[2-9][0-9]{9}$/.test(from)&&(!service||/^MG[a-f0-9]{32}$/i.test(service))?{sid,token,from,service}:null};
+/** Day-before text for one booked job: only with texting permission, never to a number that replied STOP. Logged in customer_texts. */
+async function sendText(admin:Admin,companyId:string,jobId:string,reason:string,sentBy:string|null):Promise<Result>{
+ const tw=twilio();if(!tw)return {status:503,body:{error:'Texting is not set up yet (Twilio settings are missing in Edge Function Secrets).'}};
+ const jr=await admin.from('jobs').select('id,status,customer_id,move_date,arrival_time,arrival_window_end').eq('company_id',companyId).eq('id',jobId).single();
+ if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
+ if(jr.data.status!=='booked')return {status:400,body:{error:'The day-before text is for booked jobs only'}};
+ const cr=jr.data.customer_id?await admin.from('customers').select('phone,sms_consent_at').eq('company_id',companyId).eq('id',jr.data.customer_id).single():{data:null};
+ const phone=String(cr.data?.phone??'');
+ if(!/^\+1[2-9][0-9]{9}$/.test(phone))return {status:400,body:{error:'This customer has no valid mobile number. Add one on the Customers screen first.'}};
+ if(!cr.data?.sms_consent_at)return {status:400,body:{error:'This customer hasn’t agreed to texts yet. Tick “Customer agreed to texts” first.'}};
+ const stop=await admin.from('sms_suppressions').select('blocked').eq('company_id',companyId).eq('phone',phone);
+ if((stop.data??[]).some((x:{blocked:boolean})=>x.blocked))return {status:400,body:{error:'This customer replied STOP, so no texts can be sent. They can text START to the business number to sign up again.'}};
+ const body=buildReminderText(jr.data as {move_date:string;arrival_time:string|null;arrival_window_end:string|null});
+ const ins=await admin.from('customer_texts').insert({company_id:companyId,job_id:jobId,customer_id:jr.data.customer_id,to_phone:phone,kind:'reminder',reason,body,sent_by:sentBy}).select('id').single();
+ if(ins.error||!ins.data)return {status:500,body:{error:'Could not log the text. Nothing was sent.'}};
+ const id=ins.data.id as string;
+ const done=(sid:string|null,status:string,err:string|null)=>admin.rpc('finish_customer_text',{text_id:id,message_sid:sid,new_status:status,provider_error:err});
+ try{
+  const form=new URLSearchParams({To:phone,From:tw.from,Body:body,StatusCallback:env('SUPABASE_URL').replace(/\/$/,'')+'/functions/v1/movers-sms-webhook?text_id='+id});
+  if(tw.service)form.set('MessagingServiceSid',tw.service);
+  const r=await fetch('https://api.twilio.com/2010-04-01/Accounts/'+tw.sid+'/Messages.json',{method:'POST',headers:{Authorization:'Basic '+btoa(tw.sid+':'+tw.token),'Content-Type':'application/x-www-form-urlencoded'},body:form,signal:AbortSignal.timeout(20000)});
+  const remote=await r.json().catch(()=>({}));
+  if(!r.ok){await done(null,'failed',String(remote.code??r.status));return {status:502,body:{error:`Twilio did not accept the text (error ${remote.code??r.status}).`}}}
+  if(typeof remote.sid!=='string'||!/^SM[a-f0-9]{32}$/i.test(remote.sid))return {status:502,body:{error:'Twilio’s answer was unclear. Check the Twilio message log before sending again.'}};
+  await done(remote.sid,['accepted','queued','sending','sent','delivered'].includes(remote.status)?remote.status:'queued',null);
+  return {status:200,body:{ok:true,to:phone,text:body,segments:smsSegments(body).segments}};
+ }catch{
+  // Unknown outcome: left as "reserved" (not retried automatically) so the customer never gets it twice.
+  await admin.from('customer_texts').update({error:'NETWORK_OR_TIMEOUT',updated_at:new Date().toISOString()}).eq('id',id);
+  return {status:502,body:{error:'Not sure the text went out (network problem). Check the Twilio message log before sending again.'}};
+ }
+}
+
 /** The same checklist as a printable PDF (made by tools/docs/pre-move-checklist.cjs), attached to the reminder. */
 export const PREMOVE_PDF={path:'docs/pre-move-checklist.pdf',filename:'The-Movers-Pre-Move-Checklist.pdf'};
 /** Day-before-the-move checklist (owner's "Getting ready for your move" list, 2026-12-02; item 7 added as a suggestion). */
@@ -277,10 +329,11 @@ export async function handler(req:Request){
   if(data.mode==='scheduled'){
    const ok=await admin.rpc('cron_secret_ok',{secret:req.headers.get('x-movers-cron')??''});
    if(ok.error||ok.data!==true)return reply({error:'Not allowed'},403);
-   const [due,soon]=await Promise.all([admin.rpc('due_review_jobs',{max_rows:20}),admin.rpc('due_reminder_jobs',{max_rows:20})]);
-   if(due.error||soon.error)return reply({error:'Could not list due emails'},500);
+   const [due,soon,texts]=await Promise.all([admin.rpc('due_review_jobs',{max_rows:20}),admin.rpc('due_reminder_jobs',{max_rows:20}),admin.rpc('due_reminder_texts',{max_rows:20})]);
+   if(due.error||soon.error||texts.error)return reply({error:'Could not list due emails'},500);
    const site=siteOf(String(data.site??''));const results=[];
    for(const d of (soon.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_day_before',null,site,'reminder')).status);
+   if(twilio())for(const d of (texts.data??[]) as {company_id:string;job_id:string}[])results.push((await sendText(admin,d.company_id,d.job_id,'auto_day_before',null)).status);
    for(const d of (due.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_24h',null,site)).status);
    return reply({ok:true,sent:results.filter(s=>s===200).length,failed:results.filter(s=>s!==200).length});
   }
@@ -331,12 +384,14 @@ export async function handler(req:Request){
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 
   if(data.mode==='schedule'){
-   const which=data.which==='premove'?'premove':'review';
+   const which=['premove','premove_text'].includes(data.which)?data.which:'review';
+   if(which==='premove_text'&&data.enabled===true&&!twilio())return reply({error:'Texting is not set up on this app yet (Twilio settings are missing in Edge Function Secrets).'},503);
    const r=await admin.rpc('configure_email_schedule',{target_company:data.company_id,which,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
    if(r.error)return reply({error:'Could not change the automatic emails setting.'},500);
    return reply({ok:true,enabled:data.enabled===true,result:r.data});
   }
   if(!uuid(data.job_id))return reply({error:'Invalid company or job'},400);
+  if(data.channel==='text'){const r=await sendText(admin,data.company_id,data.job_id,'manual',verified.data.user.id);return reply(r.body,r.status)}
   const reason=['date_changed','booked','manual'].includes(data.reason)?data.reason:'manual';
   const r=await sendForJob(admin,resendKey,data.company_id,data.job_id,reason,verified.data.user.id,siteOf(origin),data.kind==='reminder'?'reminder':undefined);
   return reply(r.body,r.status);

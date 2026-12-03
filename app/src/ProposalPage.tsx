@@ -12,10 +12,10 @@ const Phone=()=><a href="tel:+14692006699">469-200-6699</a>;
 
 /** Public page the customer opens from the Written Proposal email (?agree=<code>). No login. */
 export default function ProposalPage({token}:{token:string}){
- const [p,setP]=useState<Proposal|null>(null),[error,setError]=useState(''),[name,setName]=useState(''),[checked,setChecked]=useState(false),[busy,setBusy]=useState(false),[formError,setFormError]=useState('');
+ const [p,setP]=useState<Proposal|null>(null),[error,setError]=useState(''),[name,setName]=useState(''),[checked,setChecked]=useState(false),[texts,setTexts]=useState(false),[busy,setBusy]=useState(false),[formError,setFormError]=useState('');
  useEffect(()=>{supabase.rpc('get_proposal',{token}).then(r=>{if(r.error)setError(errorText(r.error,'This link could not be opened.'));else setP(r.data as Proposal)})},[token]);
  async function agree(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setFormError('');
-  try{const r=await supabase.rpc('agree_to_proposal',{token,signer_name:name,user_agent:navigator.userAgent.slice(0,300)});if(r.error)throw r.error;
+  try{const r=await supabase.rpc('agree_to_proposal',{token,signer_name:name,user_agent:navigator.userAgent.slice(0,300),sms_opt_in:texts});if(r.error)throw r.error;
    const d=r.data as {agreed_at:string;agreed_name:string};setP(old=>old&&{...old,agreed_at:d.agreed_at,agreed_name:d.agreed_name})}
   catch(e){setFormError(errorText(e,'Could not record your agreement. Please try again or call 469-200-6699.'))}finally{setBusy(false)}}
  return <div className="proposalpage"><div className="proposalcard">
@@ -34,6 +34,8 @@ export default function ProposalPage({token}:{token:string}){
     :<form onSubmit={agree}>
       <label>Your full name<input required minLength={2} maxLength={100} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
       <label className="checkline"><input type="checkbox" required checked={checked} onChange={e=>setChecked(e.target.checked)}/> I have read and agree to the terms above and the Rights &amp; Responsibilities pamphlet.</label>
+      {/* Optional, separate from agreeing to the terms (texting permission, owner decision 2026-12-02). */}
+      <label className="checkline optin"><input type="checkbox" checked={texts} onChange={e=>setTexts(e.target.checked)}/> <span><b>Optional:</b> Yes, text me reminders about my move from The Movers at the phone number on file. Message frequency varies (usually 1–2 texts per move). Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
       <p className="error" role="alert">{formError}</p>
       <button className="primary" disabled={busy||!checked||name.trim().length<2}>{busy?'Saving…':'I agree to the terms'}</button>
      </form>}

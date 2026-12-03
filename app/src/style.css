@@ -306,3 +306,9 @@ tr.strong td{font-weight:700;border-top:2px solid #d5dee5}
 .smallbtn{padding:6px 12px;font-size:13px;margin-left:6px}
 tr.payrow td{background:#fafbfc}
 .flatpay{display:grid;gap:10px;padding:6px 2px}
+
+/* Texting (day-before reminder text) */
+.textpanel{border-top:1px solid #e1e6ea;margin-top:12px;padding-top:10px}
+.textpanel h3{margin:0 0 6px}
+.checkline.optin{font-size:14px;color:#44535e;align-items:flex-start}
+.checkline.optin span{line-height:1.45}

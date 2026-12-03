@@ -73,7 +73,7 @@ export const REVIEW_LINKS:[string,string][]=[
  ['Facebook','https://www.facebook.com/themoverstx/reviews'],
  ['Yelp','https://www.yelp.com/biz/the-movers-plano?osq=the+movers&override_cta=Get+pricing+%26+availability'],
  ['BBB','https://writeyour.review/3X7jWr2']];
-const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg','The Movers: Let’s get you moving'],proposal:['brand/email-proposal.jpg','The Movers: Time to move!'],review:['brand/email-review.jpg','Thanks for moving with The Movers!'],reminder:['brand/email-reminder.png','Moving day is almost here. You’re all set: your move date and arrival time are confirmed below.']};
+const BANNER:Record<Kind,[string,string]>={estimate:['brand/email-estimate.jpg','The Movers: Let’s get you moving'],proposal:['brand/email-proposal.jpg','The Movers: Time to move!'],review:['brand/email-review.jpg','Thanks for moving with The Movers!'],reminder:['brand/email-reminder-v2.png','Moving day is almost here. You’re all set: your move date and arrival time are confirmed below.']};
 /** PDFs attached to every Written Proposal. The Limitation of Liability is page 2 of the paper contract (owner,
  *  2026-11-28); the crew's work order only asks the customer to initial that they received it. */
 export const PROPOSAL_PDFS=[

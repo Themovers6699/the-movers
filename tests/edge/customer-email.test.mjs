@@ -82,7 +82,7 @@ const reminder=()=>call({kind:'reminder',reason:'manual'});
 test('Day-before reminder: banner picture, move details, the checklist in the email AND as a PDF; booked jobs only',async()=>{
  s.lines=[{name:'Upright piano',quantity:1,total_cents:25000}];const r=await reminder();assert.equal(r.status,200);const m=s.sends[0].body;
  assert.equal(m.subject,'Your move is tomorrow! Getting ready checklist');assert.deepEqual(m.to,['iris@example.test']);
- for(const t of [SITE+'/brand/email-reminder.png','Hi Iris,','is <b>tomorrow</b>','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>',
+ for(const t of [SITE+'/brand/email-reminder-v2.png','Hi Iris,','is <b>tomorrow</b>','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>',
   'GETTING READY FOR YOUR MOVE','<b>Parking for our truck.</b>','<b>Children and pets.</b>','jewelry, cash, watches, guns, perfume and glass items','<b>Refrigerators.</b>','<b>Grills.</b>','customers are not allowed inside our moving trucks','also attached as a PDF','469-200-6699','7700 Windrose Ave #G300'])assert.ok(m.html.includes(t),t);
  assert.ok(!m.html.includes('$110')&&!m.html.includes('DEPOSIT')&&!m.html.includes('UPRIGHT PIANO'),'no prices in the reminder');
  assert.ok(!m.html.includes('?agree='),'no agreement link');

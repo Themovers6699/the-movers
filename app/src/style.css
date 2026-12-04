@@ -341,3 +341,14 @@ tr.payrow td{background:#fafbfc}
 .searchbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
 .searchbar input[type=search]{flex:1;min-width:260px;font-size:16px;padding:11px 14px;border:2px solid #1a3041;border-radius:8px}
 .searchtable td{vertical-align:top}
+
+/* Address suggestions (Google) and the route note under the miles box */
+.addressinput{position:relative}
+.addressinput>input{width:100%}
+.addresslist{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px 0;list-style:none;background:white;border:1px solid #cfd9e0;border-radius:8px;box-shadow:0 8px 24px rgba(16,32,44,.16);max-height:320px;overflow:auto}
+.addresslist li{display:flex;flex-direction:column;gap:1px;padding:9px 12px;cursor:pointer;font-size:14px;color:#1a3041}
+.addresslist li small{color:#778995;font-size:12px}
+.addresslist li.active,.addresslist li:hover{background:#eef4f8}
+.addresslist li.poweredby{cursor:default;align-items:flex-end;padding:4px 10px;font-size:10px;color:#9fb2c0;background:white}
+.routenote{display:block;margin-top:4px;font-size:12px;font-weight:400;color:#2e6b4a}
+.routenote.error{color:#9b2c22}

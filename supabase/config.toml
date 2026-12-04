@@ -19,6 +19,10 @@ verify_jwt = true
 # Office requests are still verified inside the function (auth.getUser + office role).
 verify_jwt = false
 
+[functions.movers-maps]
+# Called from the browser with the office user's JWT; keep verification ON. Google key: GOOGLE_MAPS_SERVER_KEY secret.
+verify_jwt = true
+
 [functions.movers-sms-webhook]
 # Twilio does not send a Supabase JWT. The function verifies Twilio's signature instead.
 verify_jwt = false

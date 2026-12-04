@@ -8,7 +8,7 @@ const TARGETS={
 } as const;
 /** Google address suggestions (Places API "New"). Public by design like the keys above: Google only accepts it from
  *  app.themoverz.com and the testing site, for Places only. Empty = plain address boxes (no suggestions). */
-export const googleMapsBrowserKey='';
+export const googleMapsBrowserKey='AIzaSyDTE0OPepHlUDnse-hT42smYAQqmYwZJfU';
 export const target:keyof typeof TARGETS=import.meta.env.VITE_TARGET==='production'?'production':'testing';
 export const {projectUrl,publishableKey}=TARGETS[target];
 /** Shown in the app header so nobody mistakes the testing app for the real one. Empty in production. */

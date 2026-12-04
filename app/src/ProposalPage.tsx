@@ -24,22 +24,24 @@ export default function ProposalPage({token}:{token:string}){
   :!p?<p>Loading your proposal…</p>
   :<>
    <h1>Written Proposal</h1>
-   {p.content.paragraphs.map((x,i)=><p key={i}><Rich text={x}/></p>)}
-   <div className="proposalterms">{p.content.terms.map((t,i)=>t?<p key={i}><b>***</b> <Rich text={t}/></p>:<div key={i} className="gap"/>)}</div>
-   <p><a className="pdflink" href="/docs/rights-and-responsibilities.pdf" target="_blank" rel="noopener">📄 Your Rights &amp; Responsibilities When You Move in Texas (PDF)</a></p>
-   <section className="agreebox">
+   {/* Agreement box first, so nobody has to scroll to find it or the optional text box (owner, 2026-12-03). */}
+   <section className="agreebox top">
     {p.agreed_at?<p className="agreed">✓ Thank you, <b>{p.agreed_name}</b>. You agreed to these terms on {when(p.agreed_at)}. We look forward to your move!</p>
     :!p.newest?<p className="warning">This proposal was replaced by a newer one. Please open the link in your <b>latest</b> email from The Movers.</p>
     :p.job_status!=='booked'?<p className="warning">This move can no longer be confirmed online. Please call us at <Phone/>.</p>
     :<form onSubmit={agree}>
+      <p className="muted">Please read your proposal and the terms below, then confirm here.</p>
       <label>Your full name<input required minLength={2} maxLength={100} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
-      <label className="checkline"><input type="checkbox" required checked={checked} onChange={e=>setChecked(e.target.checked)}/> I have read and agree to the terms above and the Rights &amp; Responsibilities pamphlet.</label>
+      <label className="checkline"><input type="checkbox" required checked={checked} onChange={e=>setChecked(e.target.checked)}/> I have read and agree to the proposal and terms below and the Rights &amp; Responsibilities pamphlet.</label>
       {/* Optional, separate from agreeing to the terms (texting permission, owner decision 2026-12-02). */}
       <label className="checkline optin"><input type="checkbox" checked={texts} onChange={e=>setTexts(e.target.checked)}/> <span><b>Optional:</b> Yes, text me reminders about my move from The Movers at the phone number on file. Message frequency varies (usually 1–2 texts per move). Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
       <p className="error" role="alert">{formError}</p>
       <button className="primary" disabled={busy||!checked||name.trim().length<2}>{busy?'Saving…':'I agree to the terms'}</button>
      </form>}
    </section>
+   {p.content.paragraphs.map((x,i)=><p key={i}><Rich text={x}/></p>)}
+   <div className="proposalterms">{p.content.terms.map((t,i)=>t?<p key={i}><b>***</b> <Rich text={t}/></p>:<div key={i} className="gap"/>)}</div>
+   <p><a className="pdflink" href="/docs/rights-and-responsibilities.pdf" target="_blank" rel="noopener">📄 Your Rights &amp; Responsibilities When You Move in Texas (PDF)</a></p>
   </>}
   <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/>{COMPANY.street}, {COMPANY.city}<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
  </div></div>;

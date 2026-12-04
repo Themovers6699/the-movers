@@ -39,7 +39,7 @@ export default function JobPhotos({companyId,jobId,userId,canAdd=true}:{companyI
   setBusy('');if(input.current)input.current.value='';setRevision(n=>n+1)}
 
  const label=(c:string)=>CATEGORIES.find(x=>x[0]===c)?.[1]??c;
- return <section className="panel"><div className="sectionheading"><h2>Photos ({photos.length})</h2></div>
+ return <section className="panel jobpanel"><div className="sectionheading"><h2>Photos ({photos.length})</h2></div>
   {canAdd&&<div className="photoadd">
    <div className="miniswitch" role="group" aria-label="Photo type">{CATEGORIES.map(([v,l])=><button type="button" key={v} className="yes" aria-pressed={category===v} onClick={()=>setCategory(v)}>{l}</button>)}</div>
    <label className="primary camerabtn">📷 {busy||'Take or add photos'}<input ref={input} type="file" accept="image/*" capture="environment" multiple hidden disabled={!!busy} onChange={e=>upload(e.target.files)}/></label>

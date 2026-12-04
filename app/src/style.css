@@ -378,3 +378,20 @@ form h3{margin:22px 0 4px}
  .stopgrid label{width:auto!important}
  .panel{padding:16px}
 }
+
+/* Job page bottom sections (Written Proposal, Work order, crew notes, photos, history): same tight spacing and width
+   as the job form above (owner request 2026-12-04). */
+.jobpanel{padding:18px 22px;margin:14px 0}
+.jobpanel>*{max-width:920px}
+.jobpanel h2{margin:0 0 8px}
+.jobpanel h3{margin:14px 0 6px;font-size:16px}
+.jobpanel p{margin:6px 0}
+.jobpanel .sectionheading{margin-bottom:4px}
+.jobpanel .agreed,.jobpanel .warning{padding:8px 12px;margin:8px 0}
+.jobpanel .plainlist,.jobpanel .historylist{margin:4px 0}
+.jobpanel .plainlist li,.jobpanel .historylist li{margin:2px 0}
+.jobpanel .billtable{margin:4px 0 8px}
+.jobpanel .billtable td{padding:4px 2px}
+.jobpanel .textpanel{margin-top:10px;padding-top:8px}
+.jobpanel details{margin-top:6px}
+.jobpanel label{margin:8px 0}

@@ -17,7 +17,7 @@ export default function JobHistory({companyId,jobId,refreshKey}:{companyId:strin
   return()=>{live=false}},[companyId,jobId,refreshKey]);
  const who=(actor:string|null)=>actor?names[actor]??'Former staff member':'Supabase dashboard / system';
  const when=(at:string)=>new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
- return <section className="panel"><h2>Change history</h2>
+ return <section className="panel jobpanel"><h2>Change history</h2>
   <p>Every change to this job is recorded with the signed-in person and the time. History cannot be edited.</p>
   {error&&<p role="alert" className="error">{error}</p>}
   {loading?<p>Loading history…</p>:!entries.length?<p>No recorded changes yet. Changes are recorded from Nov 24, 2026 onward.</p>:

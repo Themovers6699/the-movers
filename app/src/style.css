@@ -395,3 +395,8 @@ form h3{margin:22px 0 4px}
 .jobpanel .textpanel{margin-top:10px;padding-top:8px}
 .jobpanel details{margin-top:6px}
 .jobpanel label{margin:8px 0}
+
+/* "← Back" link at the top left of a job or estimate (owner request 2026-12-04) */
+.backlink{display:inline-flex;align-items:center;gap:4px;margin:0 0 10px;padding:6px 10px 6px 4px;border:0;background:none;color:#1a3041;font:inherit;font-weight:700;font-size:15px;cursor:pointer;border-radius:6px}
+.backlink:hover:not(:disabled){background:#eef4f8}
+.backlink:focus-visible{outline:3px solid #dba931;outline-offset:2px}

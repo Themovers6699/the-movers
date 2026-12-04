@@ -314,3 +314,10 @@ tr.payrow td{background:#fafbfc}
 .checkline.optin span{line-height:1.45}
 .agreebox.top{margin-top:0}
 .agreetitle{margin:0 0 10px;font-size:20px;color:#1a3041}
+
+/* Send buttons (customer emails and texts): filled navy so they stand out, distinct from the gold Save buttons */
+.sendbtn{display:inline-flex;align-items:center;gap:8px;background:#1a3041;color:#fff;border:1px solid #1a3041;border-radius:6px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(16,32,44,.18);transition:background .15s,box-shadow .15s}
+.sendbtn:hover:not(:disabled){background:#24425a;box-shadow:0 2px 6px rgba(16,32,44,.25)}
+.sendbtn:focus-visible{outline:3px solid #dba931;outline-offset:2px}
+.sendbtn:disabled{background:#9fb2c0;border-color:#9fb2c0;cursor:not-allowed;box-shadow:none}
+.sectionheading .btnrow{justify-content:flex-end}

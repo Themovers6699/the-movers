@@ -192,6 +192,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
  }else{
   const termsHtml=c.terms.length?`<div style="margin:4px 0 18px 0;font-size:14px;line-height:1.55;">${c.terms.map(t=>t?`<div><b>***</b> ${rich(t)}</div>`:'<div style="height:18px"></div>').join('')}</div>`:'';
   const agree=agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
+   +P('On the next page you can also choose to get <b>text reminders</b> about your move (optional).','font-size:14px;color:#555555;')
    :P('Ready to book, or have questions? Just reply to this email or call <b>469-200-6699</b>.');
   body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree;
  }
@@ -201,7 +202,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   :c.kind==='review'
   ?[...c.paragraphs.slice(0,2),'','Questions or concerns regarding your move? Please tell us first. We read every message and will do our best to make it right. Message us directly:',problemUrl??'','(or call 469-200-6699, or reply to this email)','',c.paragraphs[2]??'',...REVIEW_LINKS.map(([n,u])=>`Review us on ${n}: ${u}`)].map(plain)
   :[...c.paragraphs.map(plain),'',...c.terms.map(t=>t?'*** '+plain(t):''),'',
-   agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
+   agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
  return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains',ADDRESS,'469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
 }
 

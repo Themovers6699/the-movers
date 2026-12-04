@@ -27,10 +27,10 @@ export default function StopsEditor({stops,onChange,disabled=false,serviceType='
    </div>
    <label>Address<AddressInput required value={s.address} disabled={disabled} onChange={v=>set(i,'address',v)} placeholder="Start typing: street, city"/></label>
    <div className="stopgrid">
-    <label>Location type<select value={s.location_type} disabled={disabled} onChange={e=>set(i,'location_type',e.target.value)}><option value="">Not set</option>{LOCATION_TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
-    {HAS_BEDROOMS.includes(s.location_type)&&<label>Bedrooms<select value={s.bedrooms} disabled={disabled} onChange={e=>set(i,'bedrooms',e.target.value)}><option value="">Not set</option><option value="0">Studio</option>{Array.from({length:10},(_,k)=><option key={k+1} value={k+1}>{k+1}</option>)}</select></label>}
-    <label>Floor<input type="number" min={-5} max={200} value={s.floor} disabled={disabled} onChange={e=>set(i,'floor',e.target.value)} placeholder="1"/></label>
-    <label>Unit / apt<input maxLength={40} value={s.unit} disabled={disabled} onChange={e=>set(i,'unit',e.target.value)}/></label>
+    <label className="f-type">Location type<select value={s.location_type} disabled={disabled} onChange={e=>set(i,'location_type',e.target.value)}><option value="">Not set</option>{LOCATION_TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+    {HAS_BEDROOMS.includes(s.location_type)&&<label className="f-beds">Bedrooms<select value={s.bedrooms} disabled={disabled} onChange={e=>set(i,'bedrooms',e.target.value)}><option value="">Not set</option><option value="0">Studio</option>{Array.from({length:10},(_,k)=><option key={k+1} value={k+1}>{k+1}</option>)}</select></label>}
+    <label className="f-floor">Floor<input type="number" min={-5} max={200} value={s.floor} disabled={disabled} onChange={e=>set(i,'floor',e.target.value)} placeholder="1"/></label>
+    <label className="f-unit">Unit / apt<input maxLength={40} value={s.unit} disabled={disabled} onChange={e=>set(i,'unit',e.target.value)}/></label>
    </div>
    <label>Access notes for the crew<input maxLength={1000} value={s.access_notes} disabled={disabled} onChange={e=>set(i,'access_notes',e.target.value)} placeholder="Gate code, elevator reservation, parking…"/></label>
   </div>)}

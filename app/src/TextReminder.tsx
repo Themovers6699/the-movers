@@ -35,7 +35,7 @@ export default function TextReminder({companyId,jobId,booked}:{companyId:string;
    <label className="inlinecheck"><input type="checkbox" checked={!!c.sms_consent_at} disabled={busy} onChange={e=>consent(e.target.checked)}/>Customer agreed to get texts about their move ({formatPhone(c.phone)})</label>
    {c.sms_consent_at&&<p className="muted">Agreed {when(c.sms_consent_at)} · {c.sms_consent_source==='proposal'?'on the Written Proposal page':'recorded by the office'}</p>}
    {stopped&&<p className="warning">This customer replied <b>STOP</b>, so no texts will be sent. They can text START to your business number to sign up again.</p>}
-   {booked&&c.sms_consent_at&&!stopped&&<button type="button" className="linkbtn" disabled={busy} onClick={sendNow}>{busy?'Sending…':sent.some(t=>t.reason!=null)?'Send the day-before text again':'Send day-before text now'}</button>}
+   {booked&&c.sms_consent_at&&!stopped&&<div className="btnrow"><button type="button" className="secondary" disabled={busy} onClick={sendNow}>{busy?'Sending…':sent.length?'Resend day-before text':'Send day-before text'}</button></div>}
   </>}
   {sent.length>0&&<ul className="historylist">{sent.map(t=><li key={t.id}>Day-before text · {STATUS[t.status]??t.status}{t.error&&t.status==='failed'?` (error ${t.error})`:''} · {when(t.created_at)}{t.reason==='auto_day_before'?' · automatic':''}</li>)}</ul>}
   <p className="error" role="alert">{error}</p><p className="success" role="status">{msg}</p>

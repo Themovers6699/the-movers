@@ -19,13 +19,12 @@ export default function ProposalPage({token}:{token:string}){
    const d=r.data as {agreed_at:string;agreed_name:string};setP(old=>old&&{...old,agreed_at:d.agreed_at,agreed_name:d.agreed_name})}
   catch(e){setFormError(errorText(e,'Could not record your agreement. Please try again or call 469-200-6699.'))}finally{setBusy(false)}}
  return <div className="proposalpage"><div className="proposalcard">
-  <img className="proposalbanner" src="/brand/email-proposal.jpg" alt="The Movers: Time to move!"/>
-  {error?<><h1>Written Proposal</h1><p className="error">{error}</p><p>Questions? Call us at <Phone/> or reply to the email we sent you.</p></>
+  {error?<><img className="proposalbanner" src="/brand/email-proposal.jpg" alt="The Movers: Time to move!"/><h1>Written Proposal</h1><p className="error">{error}</p><p>Questions? Call us at <Phone/> or reply to the email we sent you.</p></>
   :!p?<p>Loading your proposal…</p>
   :<>
-   <h1>Written Proposal</h1>
-   {/* Agreement box first, so nobody has to scroll to find it or the optional text box (owner, 2026-12-03). */}
+   {/* The yellow agreement box is the very first thing customers see (owner, 2026-12-03); picture and proposal follow. */}
    <section className="agreebox top">
+    <h2 className="agreetitle">Confirm your move with The Movers</h2>
     {p.agreed_at?<p className="agreed">✓ Thank you, <b>{p.agreed_name}</b>. You agreed to these terms on {when(p.agreed_at)}. We look forward to your move!</p>
     :!p.newest?<p className="warning">This proposal was replaced by a newer one. Please open the link in your <b>latest</b> email from The Movers.</p>
     :p.job_status!=='booked'?<p className="warning">This move can no longer be confirmed online. Please call us at <Phone/>.</p>
@@ -39,6 +38,8 @@ export default function ProposalPage({token}:{token:string}){
       <button className="primary" disabled={busy||!checked||name.trim().length<2}>{busy?'Saving…':'I agree to the terms'}</button>
      </form>}
    </section>
+   <img className="proposalbanner" src="/brand/email-proposal.jpg" alt="The Movers: Time to move!"/>
+   <h1>Written Proposal</h1>
    {p.content.paragraphs.map((x,i)=><p key={i}><Rich text={x}/></p>)}
    <div className="proposalterms">{p.content.terms.map((t,i)=>t?<p key={i}><b>***</b> <Rich text={t}/></p>:<div key={i} className="gap"/>)}</div>
    <p><a className="pdflink" href="/docs/rights-and-responsibilities.pdf" target="_blank" rel="noopener">📄 Your Rights &amp; Responsibilities When You Move in Texas (PDF)</a></p>

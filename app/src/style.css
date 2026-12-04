@@ -312,3 +312,5 @@ tr.payrow td{background:#fafbfc}
 .textpanel h3{margin:0 0 6px}
 .checkline.optin{font-size:14px;color:#44535e;align-items:flex-start}
 .checkline.optin span{line-height:1.45}
+.agreebox.top{margin-top:0}
+.agreetitle{margin:0 0 10px;font-size:20px;color:#1a3041}

@@ -321,3 +321,23 @@ tr.payrow td{background:#fafbfc}
 .sendbtn:focus-visible{outline:3px solid #dba931;outline-offset:2px}
 .sendbtn:disabled{background:#9fb2c0;border-color:#9fb2c0;cursor:not-allowed;box-shadow:none}
 .sectionheading .btnrow{justify-content:flex-end}
+
+/* Jobs page: Upcoming | Calendar | Search */
+.viewswitch{display:inline-flex;border:1px solid #d5dee5;border-radius:8px;overflow:hidden;background:white}
+.viewswitch button{border:0;background:white;padding:9px 16px;font:inherit;font-weight:700;font-size:14px;color:#43667a;cursor:pointer}
+.viewswitch button+button{border-left:1px solid #d5dee5}
+.viewswitch button.selected{background:#1a3041;color:white}
+.viewswitch button:focus-visible{outline:3px solid #dba931;outline-offset:-3px}
+.upcoming{display:flex;flex-direction:column;gap:14px;margin-top:8px}
+.upgroup{border:1px solid #e1e6ea;border-radius:10px;padding:12px 14px;background:#fafbfc}
+.upgroup h3{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;color:#1a3041}
+.upgroup h3 .count{margin-left:auto;font-size:12px;font-weight:600;color:#778995}
+.upgroup.today{border:2px solid #dba931;background:#fffbf0}
+.upgroup.progress{border:2px solid #2e8b57;background:#f3faf5}
+.upgroup.stale{border:2px solid #a33c38;background:#fdf4f3}
+.upgroup .no-jobs{margin:0;color:#9fb2c0;font-size:13px}
+.upcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.morebtn{align-self:center}
+.searchbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.searchbar input[type=search]{flex:1;min-width:260px;font-size:16px;padding:11px 14px;border:2px solid #1a3041;border-radius:8px}
+.searchtable td{vertical-align:top}

@@ -672,4 +672,23 @@ await test('Customer STOP replies are recorded; unknown numbers are ignored; del
  assert.equal((await db.query(`select count(*)::int n from public.sms_suppressions where phone='+14695559999'`)).rows[0].n,0,'numbers we never texted are ignored');
  assert.equal((await asUser(lead,'select * from public.customer_texts')).rows.length,0);assert.ok((await asUser(owner,'select * from public.customer_texts')).rows.length>0);
  await db.exec(`DELETE FROM public.sms_suppressions WHERE phone='+14695550123'`)});
+
+// Job search (owner request 2026-12-03)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261204000000_job_search.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261204000000_job_search.sql',import.meta.url),'utf8'));
+await test('Job search: any job past or future by name, phone (any format), email, address or invoice #; filters; newest first; office only',async()=>{
+ const find=async(q,extra=[])=>(await asUser(owner,'select id,customer_name,status,move_date::text d,total_matches from public.search_jobs($1,$2,$3,$4,$5,$6,$7)',[company,q,...(extra.length?extra:[null,null,'all',50,0])])).rows;
+ await assert.rejects(asUser(lead,'select * from public.search_jobs($1,$2)',[company,'']),/Office access/);
+ assert.ok((await find('text me')).some(r=>r.id===tJob),'name, any case');
+ for(const p of ['(469) 555-0123','469-555-0123','4695550123','+1 469 555 0123','0123'])assert.ok((await find(p)).some(r=>r.id===tJob),'phone '+p);
+ assert.ok((await find('TEXTME@example')).some(r=>r.id===tJob),'email');
+ assert.ok((await find('public storage #210')).length>0,'any address on the job (stops)');
+ const inv=tJob.replace(/-/g,'').slice(0,8).toUpperCase();assert.ok((await find('#'+inv.toLowerCase())).some(r=>r.id===tJob),'invoice number');
+ const all=await find('');assert.ok(all.every(r=>r.status!=='estimate'),'no estimates');
+ assert.deepEqual(all.map(r=>r.d),[...all.map(r=>r.d)].sort().reverse(),'newest move date first');
+ assert.ok((await find('',[null,null,'cancelled',50,0])).every(r=>r.status==='cancelled'));
+ const ranged=await find('',['2026-06-01','2026-06-02','all',50,0]);assert.ok(ranged.length&&ranged.every(r=>r.d>='2026-06-01'&&r.d<='2026-06-02'),'date range');
+ const page1=await find('',[null,null,'all',2,0]),page2=await find('',[null,null,'all',2,2]);assert.equal(page1.length,2);assert.notEqual(page1[0].id,page2[0].id);assert.equal(Number(page1[0].total_matches),all.length,'total for "show more"');
+ await assert.rejects(asUser(owner,'select * from public.search_jobs($1,$2,$3,$4)',[company,'','2026-06-02','2026-06-01']),/before the "from" date/);
+ assert.equal((await asUser(other,'select * from public.search_jobs($1,$2)',[company2,'text me'])).rows.length,0,'other company sees none of ours')});
 console.log(checks.length+' database checks passed');await db.close();

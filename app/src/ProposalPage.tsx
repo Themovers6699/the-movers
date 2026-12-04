@@ -33,7 +33,7 @@ export default function ProposalPage({token}:{token:string}){
       <label>Your full name<input required minLength={2} maxLength={100} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
       <label className="checkline"><input type="checkbox" required checked={checked} onChange={e=>setChecked(e.target.checked)}/> I have read and agree to the proposal and terms below and the Rights &amp; Responsibilities pamphlet.</label>
       {/* Optional, separate from agreeing to the terms (texting permission, owner decision 2026-12-02). */}
-      <label className="checkline optin"><input type="checkbox" checked={texts} onChange={e=>setTexts(e.target.checked)}/> <span><b>Optional:</b> Yes, text me reminders about my move from The Movers at the phone number on file. Message frequency varies (usually 1–2 texts per move). Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
+      <label className="checkline optin"><input type="checkbox" checked={texts} onChange={e=>setTexts(e.target.checked)}/> <span><b>Optional:</b> Yes, text me reminders about my move from The Movers at the phone number on file. Texts come from <b>{COMPANY.textFrom}</b>. Message frequency varies (usually 1–2 texts per move). Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
       <p className="error" role="alert">{formError}</p>
       <button className="primary" disabled={busy||!checked||name.trim().length<2}>{busy?'Saving…':'I agree to the terms'}</button>
      </form>}

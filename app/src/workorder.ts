@@ -6,7 +6,8 @@ export type Quote={pricing_model:string;crew_size:number;hourly_rate_cents:numbe
 
 // Owner, 2026-11-28: always "The Movers" (no LLC) at the Windrose address. Same address in the customer emails
 // (supabase/functions/movers-customer-email) and the proposal/problem page footers.
-export const COMPANY={name:'The Movers',street:'7700 Windrose Ave #G300',city:'Plano, TX 75024',phone:'469-200-6699',usdot:'2932527',txdmv:'007057020C'};
+// textFrom: the Twilio number customer texts come from (owner, 2026-12-03), shown in the texting opt-in.
+export const COMPANY={name:'The Movers',street:'7700 Windrose Ave #G300',city:'Plano, TX 75024',phone:'469-200-6699',textFrom:'(469) 336-6933',usdot:'2932527',txdmv:'007057020C'};
 export const money=(c:number|null|undefined)=>c==null?'—':(Number(c)/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 export const hhmm=(min:number)=>`${Math.floor(min/60)}h ${String(Math.round(min%60)).padStart(2,'0')}m`;
 export const CARD_FEE_RATE=0.03;

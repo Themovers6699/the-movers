@@ -751,4 +751,24 @@ await test('Payouts: office records them; partner sees earned, paid, owed and th
  await asUser(owner,'select public.delete_partner_payout($1,$2)',[company,pay]);assert.equal((await asUser(realtor,'select public.partner_portal() p')).rows[0].p.totals.paid_cents,0);
  await asUser(owner,'select public.save_partner($1,$2)',[company,JSON.stringify({id:pAmy,name:'Amy Manager',email:'amy@apts.test',active:false})]);
  assert.equal((await asUser(aptMgr,'select public.partner_portal() p')).rows[0].p,null,'deactivated partner loses access')});
+
+// Menu badges (owner request 2026-12-05)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205010000_nav_badges.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205010000_nav_badges.sql',import.meta.url),'utf8'));
+await test('Menu badges: new estimates by others and new bookings since you last looked; open referrals and complaints; office only',async()=>{
+ const badges=async u=>(await asUser(u,'select public.nav_badges($1) b',[company])).rows[0].b;
+ assert.equal(await badges(lead),null,'crew get no badges');assert.equal(await badges(realtor),null,'partners get no badges');
+ const first=await badges(owner);assert.deepEqual([first.estimates,first.jobs],[0,0],'counters start at zero');
+ await db.exec(`UPDATE public.user_seen SET seen_at=clock_timestamp() WHERE user_id='${owner}'`);
+ const e1=uuid(1001),e2=uuid(1002),b1=uuid(1003);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
+  ('${e1}','${company}','${customer}','New A','2027-03-01','1 A','2 B','residential','estimate',2,'hourly',12000,14500),('${e2}','${company}','${customer}','Mine','2027-03-02','1 A','2 B','residential','estimate',2,'hourly',12000,14500),
+  ('${b1}','${company}','${customer}','Booked B','2027-03-03','1 A','2 B','residential','estimate',2,'hourly',12000,14500)`);
+ await db.exec(`UPDATE public.audit_log SET actor='${owner}' WHERE table_name='jobs' AND row_id='${e2}' AND action='INSERT'`);
+ await db.exec(`UPDATE public.jobs SET status='booked' WHERE id='${b1}'`);
+ const b=await badges(owner);assert.equal(b.estimates,1,'New A only: Mine was created by me, Booked B is booked now');assert.equal(b.jobs,1,'Booked B');
+ assert.equal(b.referrals,Number((await db.query(`select count(*) n from public.partner_referrals where job_id is null and closed_reason is null`)).rows[0].n));
+ await asUser(owner,'select public.mark_seen($1,$2)',[company,'jobs']);assert.equal((await badges(owner)).jobs,0,'opening Jobs clears it');assert.equal((await badges(owner)).estimates,1,'Estimates still waiting');
+ await asUser(owner,'select public.mark_seen($1,$2)',[company,'estimates']);assert.equal((await badges(owner)).estimates,0);
+ assert.ok((await db.query(`select booked_at from public.jobs where id='${b1}'`)).rows[0].booked_at,'booked time recorded')});
 console.log(checks.length+' database checks passed');await db.close();

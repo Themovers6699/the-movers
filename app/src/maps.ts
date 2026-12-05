@@ -1,10 +1,8 @@
-// Google address suggestions (Places API "New", called from the browser with a key that only works on our sites)
-// and the round-trip miles helper (server function movers-maps). Owner request 2026-12-03.
+// Google address suggestions and round-trip miles: both come from our server function movers-maps (the Google key
+// never reaches the browser, 2026-12-05). Owner request 2026-12-03.
 // No app imports here, so the helpers can be tested directly.
 
 export type Suggestion={placeId:string;main:string;secondary:string;full:string};
-/** Plano area: suggestions near DFW come first, but any US address still works. */
-export const LOCATION_BIAS={circle:{center:{latitude:33.0198,longitude:-96.6989},radius:50000}};
 
 /** "123 Main St, Plano, TX 75074, USA" -> "123 Main St, Plano, TX 75074". */
 export const cleanAddress=(s:string)=>s.trim().replace(/,\s*(USA|United States)$/i,'');

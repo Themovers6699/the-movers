@@ -1,24 +1,25 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {googleMapsBrowserKey} from './config';
-import {LOCATION_BIAS,addressFromPlace,newSessionToken,parseSuggestions,type Suggestion} from './maps';
+import {supabase} from './supabase';
+import {addressFromPlace,newSessionToken,parseSuggestions,type Suggestion} from './maps';
 
-/** Address box with Google suggestions as you type (owner request 2026-12-03). Without a Google key, or if Google is
- *  unreachable, it is a plain text box: typing an address by hand always works. */
-export default function AddressInput({value,onChange,disabled,required,placeholder,maxLength=300,ariaLabel}:{value:string;onChange:(v:string)=>void;disabled?:boolean;required?:boolean;placeholder?:string;maxLength?:number;ariaLabel?:string}){
+/** Address box with Google suggestions as you type (owner request 2026-12-03). The lookups go through our server
+ *  function movers-maps (2026-12-05): no Google key in the website, office staff only. Needs a company (companyId);
+ *  without one, or if Google is unreachable, it is a plain text box: typing an address by hand always works. */
+export default function AddressInput({value,onChange,companyId,disabled,required,placeholder,maxLength=300,ariaLabel}:{value:string;onChange:(v:string)=>void;companyId?:string;disabled?:boolean;required?:boolean;placeholder?:string;maxLength?:number;ariaLabel?:string}){
  const [items,setItems]=useState<Suggestion[]>([]),[open,setOpen]=useState(false),[active,setActive]=useState(-1);
- const session=useRef(newSessionToken()),typed=useRef(false),seq=useRef(0),listId=useId();
+ const session=useRef(newSessionToken()),typed=useRef(false),seq=useRef(0),off=useRef(false),listId=useId();
  useEffect(()=>{
-  if(!googleMapsBrowserKey||!typed.current||value.trim().length<4){setItems([]);return}
+  if(!companyId||off.current||!typed.current||value.trim().length<4){setItems([]);return}
   const n=++seq.current,t=setTimeout(async()=>{
-   try{const r=await fetch('https://places.googleapis.com/v1/places:autocomplete',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':googleMapsBrowserKey},
-     body:JSON.stringify({input:value,sessionToken:session.current,includedRegionCodes:['us'],locationBias:LOCATION_BIAS})});
-    if(n!==seq.current)return;const list=r.ok?parseSuggestions(await r.json()):[];setItems(list);setOpen(list.length>0);setActive(-1)}
-   catch{if(n===seq.current)setItems([])}},250);
-  return()=>clearTimeout(t)},[value]);
+   try{const r=await supabase.functions.invoke('movers-maps',{body:{mode:'suggest',company_id:companyId,input:value,session:session.current}});
+    if(n!==seq.current)return;
+    if(r.error){if((r.error as {context?:{status?:number}}).context?.status===503)off.current=true;setItems([]);return}
+    const list=parseSuggestions(r.data);setItems(list);setOpen(list.length>0);setActive(-1)}
+   catch{if(n===seq.current)setItems([])}},300);
+  return()=>clearTimeout(t)},[value,companyId]);
  async function pick(s:Suggestion){setOpen(false);setItems([]);typed.current=false;onChange(s.full);
-  try{const r=await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(s.placeId)}?sessionToken=${encodeURIComponent(session.current)}`,
-    {headers:{'X-Goog-Api-Key':googleMapsBrowserKey,'X-Goog-FieldMask':'formattedAddress,displayName,types'}});
-   if(r.ok)onChange(addressFromPlace(await r.json(),s.full))}catch{/* keep the suggestion text */}
+  try{const r=await supabase.functions.invoke('movers-maps',{body:{mode:'place',company_id:companyId,placeId:s.placeId,session:session.current}});
+   if(!r.error)onChange(addressFromPlace(r.data,s.full))}catch{/* keep the suggestion text */}
   session.current=newSessionToken()}
  function key(e:React.KeyboardEvent){if(!open||!items.length)return;
   if(e.key==='ArrowDown'){e.preventDefault();setActive(i=>(i+1)%items.length)}

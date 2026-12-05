@@ -13,6 +13,8 @@ function platformKey(kind:'public'|'secret'){
 function allowed(origin:string){return origin==='https://app.themoverz.com'||origin==='https://the-movers-login-dev.vercel.app'||/^https:\/\/the-movers-login-[a-z0-9]+-the-movers\.vercel\.app$/.test(origin)||/^https:\/\/the-movers-[a-z0-9]+-the-movers\.vercel\.app$/.test(origin)}
 const uuid=(x:unknown)=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
 export const MAX_STOPS=10;
+/** Plano area first (same as the app's suggestions used to use), any US address still works. */
+const LOCATION_BIAS={circle:{center:{latitude:33.0198,longitude:-96.6989},radius:50000}};
 
 /** The Routes API request: from the depot, through the stops in order, back to the depot. */
 export function routeRequest(depot:string,stops:string[]){
@@ -48,6 +50,24 @@ export async function handler(req:Request){
   if(who.error||!who.data.user)return reply({error:'Your login expired. Sign in again.'},401);
   const me=await userClient.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',who.data.user.id).single();
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
+  // Address suggestions through the server (owner decision 2026-12-05): no Google key in the website, and only
+  // signed-in office staff can trigger lookups. The key needs Places API (New) as well as Routes API.
+  if(data.mode==='suggest'||data.mode==='place'){
+   if(!key)return reply({error:'Google Maps is not set up yet.'},503);
+   const session=typeof data.session==='string'&&/^[A-Za-z0-9-]{8,64}$/.test(data.session)?data.session:undefined;
+   if(data.mode==='suggest'){
+    const input=String(data.input??'').trim();if(input.length<3||input.length>200)return reply({suggestions:[]});
+    const r=await fetch('https://places.googleapis.com/v1/places:autocomplete',{method:'POST',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json','X-Goog-Api-Key':key},
+     body:JSON.stringify({input,...(session?{sessionToken:session}:{}),includedRegionCodes:['us'],locationBias:LOCATION_BIAS})});
+    const body=await r.json().catch(()=>({}));
+    return reply({suggestions:r.ok&&Array.isArray(body?.suggestions)?body.suggestions.slice(0,6):[]});
+   }
+   const id=String(data.placeId??'');if(!/^[A-Za-z0-9_-]{10,300}$/.test(id))return reply({error:'Invalid place'},400);
+   const r=await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}${session?`?sessionToken=${encodeURIComponent(session)}`:''}`,{signal:AbortSignal.timeout(8000),
+    headers:{'X-Goog-Api-Key':key,'X-Goog-FieldMask':'formattedAddress,displayName,types'}});
+   const body=await r.json().catch(()=>({}));
+   return r.ok?reply({formattedAddress:body.formattedAddress??'',displayName:body.displayName??null,types:Array.isArray(body.types)?body.types:[]}):reply({error:'Could not load that address'},502);
+  }
   const stops=Array.isArray(data.stops)?data.stops.map((s:unknown)=>String(s??'').trim()):[];
   if(!stops.length||stops.some((s:string)=>s.length<5||s.length>300))return reply({error:'Enter every address first.'},400);
   if(stops.length>MAX_STOPS)return reply({error:`At most ${MAX_STOPS} addresses.`},400);

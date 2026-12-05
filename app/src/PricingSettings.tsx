@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
+import AddressInput from './AddressInput';
 
 type RateRow={crew_size:string;weekday:string;weekend:string;base:string;perMile:string;roundTo:string};
 type Item={id:string;name:string;category:'fee'|'material';unit_label:string;price:string;active:boolean};
@@ -65,7 +66,7 @@ export default function PricingSettings({companyId}:{companyId:string}){
    </section>
    <section className="panel"><h2>General pricing rules</h2>
     <div className="fields">
-     <label>Depot address (start/end of mileage)<input required value={settings.depot} onChange={e=>setSettings(s=>({...s,depot:e.target.value}))}/></label>
+     <label>Depot address: where the trucks leave from (start and end of every round trip)<AddressInput required value={settings.depot} onChange={v=>setSettings(s=>({...s,depot:v}))}/></label>
      <label>Minimum billed hours<input type="number" min="0.25" max="24" step="0.25" required value={settings.minHours} onChange={e=>setSettings(s=>({...s,minHours:e.target.value}))}/></label>
      <label>Billing increment (minutes)<input type="number" min="1" max="120" required value={settings.increment} onChange={e=>setSettings(s=>({...s,increment:e.target.value}))}/></label>
      <label>Standard deposit ($)<input inputMode="decimal" required value={settings.deposit} onChange={e=>setSettings(s=>({...s,deposit:e.target.value}))}/></label>

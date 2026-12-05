@@ -10,23 +10,28 @@ let s;
 const baseJob={id:jobId,company_id:co,status:'booked',customer_id:'cust',customer_name:'Iris Faulk',move_date:'2026-11-30',arrival_time:'14:00:00',arrival_window_end:'15:00:00',pick_up_address:'8440 Grand Canyon Dr Plano, TX 75025',drop_off_address:'1210 W McDermott Dr Allen, TX 75013',crew_size:2,pricing_model:'hourly',hourly_rate_cents:11000,flat_rate_cents:null,service_charge_cents:12000,deposit_required_cents:5000,minimum_minutes:120,billing_increment_minutes:15};
 beforeEach(()=>{s={role:'owner',active:true,job:{...baseJob},customer:{first_name:'Iris',last_name:'Faulk',name:'Iris Faulk',email:'iris@example.test',phone:'+14695550101'},
  stops:[{position:1,kind:'pickup',address:'8440 Grand Canyon Dr Plano, TX 75025',unit:null},{position:2,kind:'dropoff',address:'1210 W McDermott Dr Allen, TX 75013',unit:null}],
- lines:[],sends:[],deleted:[],inserted:{},links:[],due:[],soon:[],recentComplaints:0,rpcs:[],resendOk:true,pdfOk:true,assigned:false,docs:[]};env.RESEND_API_KEY='re_test_only'});
+ lines:[],sends:[],deleted:[],inserted:{},links:[],due:[],soon:[],texts:[],suppressed:[],twilio:[],twilioFail:false,recentComplaints:0,rpcs:[],resendOk:true,pdfOk:true,assigned:false,docs:[]};env.RESEND_API_KEY='re_test_only';
+ for(const k of ['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_FROM_NUMBER','TWILIO_MESSAGING_SERVICE_SID'])delete env[k]});
+const twilioOn=()=>Object.assign(env,{TWILIO_ACCOUNT_SID:'AC'+'a'.repeat(32),TWILIO_AUTH_TOKEN:'fake-test-only',TWILIO_FROM_NUMBER:'+14695551234'});
 const rows=t=>(s.inserted[t]??=[]);
 function builder(table){const st={op:'select',row:null,f:{},head:false};
  const many=()=>{if(st.op==='insert'){rows(table).push(st.row);if(table==='customer_feedback_links')s.links.push(st.row);return {error:null}}
   if(st.op==='delete'){s.deleted.push(st.f.id??st.f.token_hash);return {error:null}}
   if(st.head)return {count:s.recentComplaints,error:null};
-  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:[],error:null}};
+  if(st.op==='update'){s.updates=[...(s.updates??[]),{table,row:st.row}];return {error:null}}
+  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
    case 'company_settings':return {data:{proposal_terms:TERMS},error:null};
    case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}}
   return {data:null,error:null}};
- const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},delete(){st.op='delete';return b},
+ const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
 globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
- rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
+ rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
+ if(String(url).startsWith('https://api.twilio.com/')){s.twilio.push({url:String(url),form:new URLSearchParams(String(opts.body)),auth:opts.headers.Authorization});
+  return new Response(JSON.stringify(s.twilioFail?{code:21610,message:'unsubscribed'}:{sid:'SM'+'e'.repeat(32),status:'queued'}),{status:s.twilioFail?400:201})}
  if(['/docs/rights-and-responsibilities.pdf','/docs/limitation-of-liability.pdf','/docs/pre-move-checklist.pdf'].some(p=>String(url).endsWith(p)))return s.pdfOk&&!String(url).endsWith(s.pdfMissing??'#')?new Response(new Uint8Array(5000).fill(37)):new Response('missing',{status:404});
  s.sends.push({url,body:JSON.parse(opts.body),auth:opts.headers.Authorization});return new Response(JSON.stringify(s.resendOk?{id:'email_123'}:{message:'Domain not verified'}),{status:s.resendOk?200:403})};
 let source=await readFile(new URL('../../supabase/functions/movers-customer-email/index.ts',import.meta.url),'utf8');
@@ -38,7 +43,7 @@ test('Clear message when the email service is not set up or the customer has no 
 test('Window and money formats match the owner\'s email',()=>{assert.equal(fn.shortWindow('14:00:00','15:00:00'),'2-3PM');assert.equal(fn.shortWindow('11:00','13:00'),'11AM-1PM');assert.equal(fn.shortWindow('08:30','09:30'),'8:30-9:30AM');assert.equal(fn.shortWindow('14:00',null),'2PM');assert.equal(fn.mdy('2026-11-30'),'11/30/2026');assert.equal(fn.dollars(5000,true),'$50.00');assert.equal(fn.dollars(11000),'$110')});
 test('A booked job gets the full Written Proposal: details, terms, I-agree link and the TxDMV PDF',async()=>{const r=await call();assert.equal(r.status,200);const m=s.sends[0].body;
  assert.equal(m.subject,'Written Proposal');assert.deepEqual(m.to,['iris@example.test']);assert.equal(m.reply_to,'move@themoverz.com');
- for(const t of ['This is a written proposal for <b>IRIS FAULK</b> provided by <b>THE MOVERS</b>','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>','<b>2-MAN</b> crew @ <b>$110/HR</b> plus a <b>$120 SERVICE CHARGE</b>. A <b>2-HOUR</b> minimum is required, any additional time will be billed in <b>15-MINUTE</b> increments. <b>DEPOSIT REQUIRED-$50.00</b>','<b>***</b> Please remove any <b>JEWELRY</b>.','<b>NO REFUNDS AFTER THE SERVICES ARE RENDERED.</b>','I have read and agree to the terms','THANK YOU FOR CHOOSING THE MOVERS','Our Faith Can Move Mountains','7700 Windrose Ave #G300, Plano, TX 75024',SITE+'/brand/email-proposal.jpg'])assert.ok(m.html.includes(t),t);
+ for(const t of ['This is a written proposal for <b>IRIS FAULK</b> provided by <b>THE MOVERS</b>','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>','<b>2-MAN</b> crew @ <b>$110/HR</b> plus a <b>$120 SERVICE CHARGE</b>. A <b>2-HOUR</b> minimum is required, any additional time will be billed in <b>15-MINUTE</b> increments. <b>DEPOSIT REQUIRED-$50.00</b>','<b>***</b> Please remove any <b>JEWELRY</b>.','<b>NO REFUNDS AFTER THE SERVICES ARE RENDERED.</b>','I have read and agree to the terms','On the next page you can also choose to get <b>text reminders</b> about your move (optional).','THANK YOU FOR CHOOSING THE MOVERS','Our Faith Can Move Mountains','7700 Windrose Ave #G300, Plano, TX 75024',SITE+'/brand/email-proposal.jpg'])assert.ok(m.html.includes(t),t);
  assert.deepEqual(m.attachments.map(a=>a.filename),['rights&responsibilities.pdf','The-Movers-Limitation-of-Liability.pdf']);assert.ok(m.attachments.every(a=>a.content.length>1000));
  assert.ok(m.html.includes('<b>ATTACHED-</b> The TX DMV'),'the email says what is attached');assert.ok(m.html.includes('<b>HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY</b> (Terms &amp; Conditions)'));
  const link=m.html.match(/href="([^"]+\?agree=([A-Za-z0-9_-]+))"/);assert.ok(link&&link[1].startsWith(SITE+'/?agree='));
@@ -102,3 +107,35 @@ test('Signed work order: the job’s crew leader or the office emails the saved 
  s.role='owner';s.assigned=false;assert.equal((await workOrder()).status,200,'office can resend')});
 test('Work order email: nothing saved yet, or no customer email, gives a clear message',async()=>{s.role='owner';s.docs=[];let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Save the signed work order first/);
  s.docs=[{object_path:'missing.pdf'}];assert.equal((await workOrder()).status,502);s.docs=[{object_path:'x.pdf'}];s.customer.email='';r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/no email address/);assert.equal(s.sends.length,0)});
+// ---- Day-before TEXT (Twilio mocked; nothing is sent)
+const textNow=()=>call({channel:'text',kind:'reminder',reason:'manual'});
+test('Day-before text: the owner\'s wording, plain characters, never more than 2 Twilio segments',()=>{
+ const t=fn.buildReminderText({move_date:'2026-12-03',arrival_time:'14:00:00',arrival_window_end:'15:00:00'});
+ assert.equal(t,'The Movers: Your move is tomorrow, Thu 12/03, arrival 2-3PM. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out');
+ assert.deepEqual(fn.smsSegments(t),{plain:true,chars:294,segments:2});
+ for(const [a,b] of [['11:30','12:30'],['10:30','11:30'],[null,null],['08:00',null]]){const x=fn.buildReminderText({move_date:'2026-12-30',arrival_time:a,arrival_window_end:b});const m=fn.smsSegments(x);assert.ok(m.plain&&m.segments<=2,`${a}-${b}: ${m.chars} chars`)}
+ assert.match(fn.buildReminderText({move_date:'2026-12-30',arrival_time:null,arrival_window_end:null}),/arrival TBD\./);
+ assert.deepEqual(fn.smsSegments('Café ’quote’'),{plain:false,chars:12,segments:1},'a curly quote would switch to Unicode');
+ assert.equal(fn.smsSegments('x'.repeat(161)).segments,2)});
+test('Day-before text: needs Twilio set up, a valid phone, texting permission, and no STOP',async()=>{
+ s.customer.sms_consent_at='2026-12-01T10:00:00Z';
+ let r=await textNow();assert.equal(r.status,503);assert.match((await r.json()).error,/Texting is not set up/);
+ twilioOn();s.customer.phone='555';r=await textNow();assert.equal(r.status,400);assert.match((await r.json()).error,/no valid mobile number/);
+ s.customer.phone='+14695550101';s.customer.sms_consent_at=null;r=await textNow();assert.equal(r.status,400);assert.match((await r.json()).error,/agreed to texts/);
+ s.customer.sms_consent_at='2026-12-01T10:00:00Z';s.suppressed=['+14695550101'];r=await textNow();assert.equal(r.status,400);assert.match((await r.json()).error,/replied STOP/);
+ s.suppressed=[];s.job.status='estimate';r=await textNow();assert.equal(r.status,400);assert.match((await r.json()).error,/booked jobs only/);
+ assert.equal(s.twilio.length,0,'nothing went to Twilio')});
+test('Day-before text: sent through Twilio with a delivery callback, and logged',async()=>{
+ twilioOn();s.customer.sms_consent_at='2026-12-01T10:00:00Z';const r=await textNow();assert.equal(r.status,200);const out=await r.json();assert.equal(out.segments,2);
+ const [t]=s.twilio;assert.match(t.url,/\/Accounts\/ACa{32}\/Messages\.json$/);assert.equal(t.form.get('To'),'+14695550101');assert.equal(t.form.get('From'),'+14695551234');
+ assert.match(t.form.get('Body'),/^The Movers: Your move is tomorrow, Mon 11\/30, arrival 2-3PM\./);assert.match(t.form.get('StatusCallback'),/movers-sms-webhook\?text_id=proposal-1$/);
+ const log=rows('customer_texts')[0];assert.deepEqual([log.kind,log.reason,log.to_phone,log.sent_by],['reminder','manual','+14695550101','office-user']);
+ assert.deepEqual(s.rpcs.find(x=>x[0]==='finish_customer_text')[1].new_status,'queued');assert.equal(s.sends.length,0,'no email');
+ s.twilioFail=true;const f=await textNow();assert.equal(f.status,502);assert.match((await f.json()).error,/21610/);assert.equal(s.rpcs.filter(x=>x[0]==='finish_customer_text').at(-1)[1].new_status,'failed')});
+test('Automatic run sends due texts only when Twilio is set up; the text switch cannot be turned on without it',async()=>{
+ s.texts=[{company_id:co,job_id:jobId}];s.customer.sms_consent_at='2026-12-01T10:00:00Z';
+ const auto=()=>fn.handler(new Request('https://example.supabase.co/functions/v1/movers-customer-email',{method:'POST',headers:{'Content-Type':'application/json','x-movers-cron':'cron-secret'},body:JSON.stringify({mode:'scheduled',site:SITE+'/'})}));
+ assert.deepEqual(await (await auto()).json(),{ok:true,sent:0,failed:0});assert.equal(s.twilio.length,0);
+ const off=await call({mode:'schedule',which:'premove_text',enabled:true});assert.equal(off.status,503);
+ twilioOn();assert.deepEqual(await (await auto()).json(),{ok:true,sent:1,failed:0});assert.equal(rows('customer_texts')[0].reason,'auto_day_before');
+ assert.equal((await call({mode:'schedule',which:'premove_text',enabled:true})).status,200)});

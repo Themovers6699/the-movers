@@ -306,3 +306,97 @@ tr.strong td{font-weight:700;border-top:2px solid #d5dee5}
 .smallbtn{padding:6px 12px;font-size:13px;margin-left:6px}
 tr.payrow td{background:#fafbfc}
 .flatpay{display:grid;gap:10px;padding:6px 2px}
+
+/* Texting (day-before reminder text) */
+.textpanel{border-top:1px solid #e1e6ea;margin-top:12px;padding-top:10px}
+.textpanel h3{margin:0 0 6px}
+.checkline.optin{font-size:14px;color:#44535e;align-items:flex-start}
+.checkline.optin span{line-height:1.45}
+.agreebox.top{margin-top:0}
+.agreetitle{margin:0 0 10px;font-size:20px;color:#1a3041}
+
+/* Send buttons (customer emails and texts): filled navy so they stand out, distinct from the gold Save buttons */
+.sendbtn{display:inline-flex;align-items:center;gap:8px;background:#1a3041;color:#fff;border:1px solid #1a3041;border-radius:6px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(16,32,44,.18);transition:background .15s,box-shadow .15s}
+.sendbtn:hover:not(:disabled){background:#24425a;box-shadow:0 2px 6px rgba(16,32,44,.25)}
+.sendbtn:focus-visible{outline:3px solid #dba931;outline-offset:2px}
+.sendbtn:disabled{background:#9fb2c0;border-color:#9fb2c0;cursor:not-allowed;box-shadow:none}
+.sectionheading .btnrow{justify-content:flex-end}
+
+/* Jobs page: Upcoming | Calendar | Search */
+.viewswitch{display:inline-flex;border:1px solid #d5dee5;border-radius:8px;overflow:hidden;background:white}
+.viewswitch button{border:0;background:white;padding:9px 16px;font:inherit;font-weight:700;font-size:14px;color:#43667a;cursor:pointer}
+.viewswitch button+button{border-left:1px solid #d5dee5}
+.viewswitch button.selected{background:#1a3041;color:white}
+.viewswitch button:focus-visible{outline:3px solid #dba931;outline-offset:-3px}
+.upcoming{display:flex;flex-direction:column;gap:14px;margin-top:8px}
+.upgroup{border:1px solid #e1e6ea;border-radius:10px;padding:12px 14px;background:#fafbfc}
+.upgroup h3{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;color:#1a3041}
+.upgroup h3 .count{margin-left:auto;font-size:12px;font-weight:600;color:#778995}
+.upgroup.today{border:2px solid #dba931;background:#fffbf0}
+.upgroup.progress{border:2px solid #2e8b57;background:#f3faf5}
+.upgroup.stale{border:2px solid #a33c38;background:#fdf4f3}
+.upgroup .no-jobs{margin:0;color:#9fb2c0;font-size:13px}
+.upcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.morebtn{align-self:center}
+.searchbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.searchbar input[type=search]{flex:1;min-width:260px;font-size:16px;padding:11px 14px;border:2px solid #1a3041;border-radius:8px}
+.searchtable td{vertical-align:top}
+
+/* Address suggestions (Google) and the route note under the miles box */
+.addressinput{position:relative}
+.addressinput>input{width:100%}
+.addresslist{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px 0;list-style:none;background:white;border:1px solid #cfd9e0;border-radius:8px;box-shadow:0 8px 24px rgba(16,32,44,.16);max-height:320px;overflow:auto}
+.addresslist li{display:flex;flex-direction:column;gap:1px;padding:9px 12px;cursor:pointer;font-size:14px;color:#1a3041}
+.addresslist li small{color:#778995;font-size:12px}
+.addresslist li.active,.addresslist li:hover{background:#eef4f8}
+.addresslist li.poweredby{cursor:default;align-items:flex-end;padding:4px 10px;font-size:10px;color:#9fb2c0;background:white}
+.routenote{display:block;margin-top:4px;font-size:12px;font-weight:400;color:#2e6b4a}
+.routenote.error{color:#9b2c22}
+
+/* Compact forms (owner request 2026-12-04): less space between rows, boxes sized to their content instead of
+   stretching across the screen, small address fields side by side (2 x 2 on narrow screens). */
+label{gap:5px}
+form label{margin:10px 0}
+input,select{padding:10px 12px}
+form h3{margin:22px 0 4px}
+.panel{padding:22px 24px;margin:18px 0}
+.panel form{max-width:920px}
+.fields{grid-template-columns:repeat(auto-fill,minmax(220px,320px));gap:0 18px}
+.stops{max-width:880px}
+.stopcard{padding:10px 14px}
+.stopcard label{margin:6px 0}
+.stophead{margin-bottom:2px}
+.stopgrid{display:flex;flex-wrap:wrap;gap:0 12px}
+.stopgrid label{flex:0 0 auto}
+.stopgrid .f-type{width:190px}
+.stopgrid .f-beds{width:140px}
+.stopgrid .f-floor{width:90px}
+.stopgrid .f-unit{width:120px}
+@media (max-width:700px){
+ .fields{grid-template-columns:1fr}
+ .stopgrid{display:grid;grid-template-columns:1fr 1fr}
+ .stopgrid label{width:auto!important}
+ .panel{padding:16px}
+}
+
+/* Job page bottom sections (Written Proposal, Work order, crew notes, photos, history): same tight spacing and width
+   as the job form above (owner request 2026-12-04). */
+.jobpanel{padding:18px 22px;margin:14px 0}
+.jobpanel>*{max-width:920px}
+.jobpanel h2{margin:0 0 8px}
+.jobpanel h3{margin:14px 0 6px;font-size:16px}
+.jobpanel p{margin:6px 0}
+.jobpanel .sectionheading{margin-bottom:4px}
+.jobpanel .agreed,.jobpanel .warning{padding:8px 12px;margin:8px 0}
+.jobpanel .plainlist,.jobpanel .historylist{margin:4px 0}
+.jobpanel .plainlist li,.jobpanel .historylist li{margin:2px 0}
+.jobpanel .billtable{margin:4px 0 8px}
+.jobpanel .billtable td{padding:4px 2px}
+.jobpanel .textpanel{margin-top:10px;padding-top:8px}
+.jobpanel details{margin-top:6px}
+.jobpanel label{margin:8px 0}
+
+/* "← Back" link at the top left of a job or estimate (owner request 2026-12-04) */
+.backlink{display:inline-flex;align-items:center;gap:4px;margin:0 0 10px;padding:6px 10px 6px 4px;border:0;background:none;color:#1a3041;font:inherit;font-weight:700;font-size:15px;cursor:pointer;border-radius:6px}
+.backlink:hover:not(:disabled){background:#eef4f8}
+.backlink:focus-visible{outline:3px solid #dba931;outline-offset:2px}

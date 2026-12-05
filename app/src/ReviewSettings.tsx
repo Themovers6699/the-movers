@@ -2,8 +2,11 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 
-type Which='review'|'premove';
+type Which='review'|'premove'|'premove_text';
 const COPY:Record<Which,{title:string;label:string;on:string;off:string;body:React.ReactNode}>={
+ premove_text:{title:'Day-before reminder text',label:'Automatic day-before texts',
+  on:'On. Customers who agreed to texts get the reminder text the day before their move, from 10 AM.',off:'Off. You can still send it by hand from a booked job.',
+  body:<>Text booked customers the day before their move (from 10 AM): their arrival window and the key checklist points, in at most <b>2 text segments</b>. Only customers who <b>agreed to texts</b> get it (ticked on the job, or on the Written Proposal page), and never anyone who replied STOP.</>},
  premove:{title:'Day-before reminder email',label:'Automatic day-before reminders',
   on:'On. Booked customers get the reminder and checklist the day before their move, from 10 AM.',off:'Off. You can still send it by hand from a booked job.',
   body:<>Send booked customers a reminder <b>the day before their move</b> (from 10 AM): their move date, arrival window and addresses, plus the <b>“Getting ready for your move”</b> checklist, with the checklist also attached as a PDF. Once per move date. A job moved to a new date gets a new reminder.</>},
@@ -14,11 +17,11 @@ const COPY:Record<Which,{title:string;label:string;on:string;off:string;body:Rea
 
 /** Settings: the automatic customer emails (day-before reminder, thank-you & review). */
 export default function ReviewSettings({companyId}:{companyId:string}){
- return <><AutoEmail companyId={companyId} which="premove"/><AutoEmail companyId={companyId} which="review"/></>;
+ return <><AutoEmail companyId={companyId} which="premove"/><AutoEmail companyId={companyId} which="premove_text"/><AutoEmail companyId={companyId} which="review"/></>;
 }
 
 function AutoEmail({companyId,which}:{companyId:string;which:Which}){
- const col=which==='review'?'auto_review_emails':'auto_premove_emails',c=COPY[which];
+ const col=which==='review'?'auto_review_emails':which==='premove_text'?'auto_premove_texts':'auto_premove_emails',c=COPY[which];
  const [on,setOn]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{supabase.from('company_settings').select(col).eq('company_id',companyId).single().then(r=>{if(r.error)setError(errorText(r.error,'Could not load the setting.'));else setOn(!!(r.data as Record<string,unknown>)[col])})},[companyId,col]);
  async function set(next:boolean){if(busy||next===on)return;setBusy(true);setError('');setMessage('');

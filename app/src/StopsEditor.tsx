@@ -4,7 +4,7 @@ import AddressInput from './AddressInput';
 import {addStop,stopProblems,minStops,LOCATION_TYPES,HAS_BEDROOMS,type Stop} from './stops';
 export {emptyStop,toStops,stopProblems,minStops,bedroomLabel,LOCATION_TYPES,type Stop} from './stops';
 
-export default function StopsEditor({stops,onChange,disabled=false,serviceType='full_move'}:{stops:Stop[];onChange:(next:Stop[],addressChanged:boolean)=>void;disabled?:boolean;serviceType?:string}){
+export default function StopsEditor({stops,onChange,disabled=false,serviceType='full_move',companyId}:{stops:Stop[];onChange:(next:Stop[],addressChanged:boolean)=>void;disabled?:boolean;serviceType?:string;companyId?:string}){
  const min=minStops(serviceType);
  const [notice,setNotice]=useState('');
  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(t)},[notice]);
@@ -25,7 +25,7 @@ export default function StopsEditor({stops,onChange,disabled=false,serviceType='
      {i>0&&stops.length>min&&<button type="button" className="iconbtn iconbtn-remove" disabled={disabled} onClick={()=>remove(i)} aria-label={`Remove stop ${i+1}`} title="Remove this address">✕</button>}
     </span>
    </div>
-   <label>Address<AddressInput required value={s.address} disabled={disabled} onChange={v=>set(i,'address',v)} placeholder="Start typing: street, city"/></label>
+   <label>Address<AddressInput companyId={companyId} required value={s.address} disabled={disabled} onChange={v=>set(i,'address',v)} placeholder="Start typing: street, city"/></label>
    <div className="stopgrid">
     <label className="f-type">Location type<select value={s.location_type} disabled={disabled} onChange={e=>set(i,'location_type',e.target.value)}><option value="">Not set</option>{LOCATION_TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
     {HAS_BEDROOMS.includes(s.location_type)&&<label className="f-beds">Bedrooms<select value={s.bedrooms} disabled={disabled} onChange={e=>set(i,'bedrooms',e.target.value)}><option value="">Not set</option><option value="0">Studio</option>{Array.from({length:10},(_,k)=><option key={k+1} value={k+1}>{k+1}</option>)}</select></label>}

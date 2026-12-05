@@ -31,3 +31,22 @@ test('Clear messages: missing addresses, too many stops, no key, no depot, addre
  s.depot='';assert.match((await (await call()).json()).error,/depot address/);s.depot='525 N Ave, Plano, TX 75074';
  s.googleStatus=400;s.googleBody={error:{message:'Address not found',status:'INVALID_ARGUMENT'}};r=await call();assert.equal(r.status,502);assert.match((await r.json()).error,/couldn’t find one of the addresses/)});
 test('Rounding and time helpers',()=>{assert.deepEqual(fn.summarize({distanceMeters:1609.344,duration:'59s',legs:[]}),{miles:1,minutes:1,legs:[]});assert.equal(fn.summarize({distanceMeters:1610,duration:'0s'}).miles,1.1)});
+
+// Address suggestions through the server (2026-12-05)
+const googleBody=(b,status=200)=>{s.googleBody=b;s.googleStatus=status};
+test('Suggestions: office only, Google key stays on the server, DFW first, at most 6',async()=>{
+ googleBody({suggestions:Array.from({length:8},(_,i)=>({placePrediction:{placeId:'p'+i,text:{text:i+' Main St, Plano, TX, USA'}}}))});
+ const r=await call({mode:'suggest',input:'525 N Ave Pla',session:'abcd1234-5678'});assert.equal(r.status,200);const out=await r.json();
+ assert.equal(out.suggestions.length,6);assert.ok(!JSON.stringify(out).includes('g-test-only'));
+ const g=s.google[0];assert.equal(g.url,'https://places.googleapis.com/v1/places:autocomplete');assert.equal(g.headers['X-Goog-Api-Key'],'g-test-only');
+ assert.deepEqual([g.body.input,g.body.sessionToken,g.body.includedRegionCodes[0]],['525 N Ave Pla','abcd1234-5678','us']);assert.ok(g.body.locationBias.circle);
+ s.role='mover';assert.equal((await call({mode:'suggest',input:'525 N Ave'})).status,403);
+ assert.equal((await call({mode:'suggest',input:'525 N Ave'},{Authorization:''})).status,401);assert.equal(s.google.length,1,'no Google call without office login')});
+test('Suggestions: too-short text asks Google nothing; Google errors give an empty list',async()=>{
+ assert.deepEqual(await (await call({mode:'suggest',input:'52'})).json(),{suggestions:[]});assert.equal(s.google.length,0);
+ googleBody({error:{message:'quota'}},429);assert.deepEqual(await (await call({mode:'suggest',input:'525 N Ave'})).json(),{suggestions:[]})});
+test('Picked suggestion: full address, name and type come back; bad place ids are refused',async()=>{
+ const fetchOrig=globalThis.fetch;globalThis.fetch=async(url,opts)=>{s.google.push({url:String(url),headers:opts.headers});return new Response(JSON.stringify({formattedAddress:'525 N Ave, Plano, TX 75074, USA',displayName:{text:'525 N Ave'},types:['premise']}),{status:200})};
+ try{const r=await call({mode:'place',placeId:'ChIJabc123456',session:'abcd1234-5678'});assert.deepEqual(await r.json(),{formattedAddress:'525 N Ave, Plano, TX 75074, USA',displayName:{text:'525 N Ave'},types:['premise']});
+  assert.match(s.google[0].url,/^https:\/\/places\.googleapis\.com\/v1\/places\/ChIJabc123456\?sessionToken=abcd1234-5678$/);assert.equal(s.google[0].headers['X-Goog-FieldMask'],'formattedAddress,displayName,types');
+  assert.equal((await call({mode:'place',placeId:'../../evil'})).status,400)}finally{globalThis.fetch=fetchOrig}});

@@ -17,6 +17,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 //    to the office inbox with the customer as reply-to.
 // The gateway JWT check is off (config.toml) because cron and customers have no login; every mode checks its own key.
 //  * Day-before TEXT (Twilio, same secrets as movers-sms-admin): scheduled with the reminders, or office {channel:'text'}.
+//  * {mode:'on_the_way',eta_minutes} from the job's crew leader (or office): "your crew is on the way, about N minutes".
 // Secrets: RESEND_API_KEY (required). Optional: CUSTOMER_EMAIL_FROM, CUSTOMER_REPLY_TO, OFFICE_EMAIL, APP_SITE_URL.
 
 const env=(name:string)=>Deno.env.get(name)??'';
@@ -74,20 +75,58 @@ export function buildReminderText(job:{move_date:string;arrival_time:string|null
 }
 const twilio=()=>{const sid=env('TWILIO_ACCOUNT_SID'),token=env('TWILIO_AUTH_TOKEN'),from=env('TWILIO_FROM_NUMBER'),service=env('TWILIO_MESSAGING_SERVICE_SID');
  return /^AC[a-f0-9]{32}$/i.test(sid)&&token&&/^\+1[2-9][0-9]{9}$/.test(from)&&(!service||/^MG[a-f0-9]{32}$/i.test(service))?{sid,token,from,service}:null};
+/** "On the way" text (owner request 2026-12-05): one plain segment; the customer's first name only when it keeps it so. */
+export const ETA_CHOICES=[15,30,45,60,90];
+export function buildOnTheWayText(first:string,eta:number){
+ const when=eta===60?'1 hour':eta===90?'1 1/2 hours':`${eta} minutes`;
+ const make=(name:string)=>`The Movers: Hi${name}! Your moving crew is on the way and should arrive in about ${when}. Questions? 469-200-6699. Reply STOP to opt out`;
+ const n=first.trim();const named=/^[A-Za-z][A-Za-z' .-]{0,24}$/.test(n)?make(' '+n):'';
+ const s=named?smsSegments(named):null;return s&&s.plain&&s.segments===1?named:make('');
+}
+type Customer={phone:string;customer_id:string|null;first:string};
+/** Texting permission and STOP checks shared by every customer text. */
+async function textableCustomer(admin:Admin,companyId:string,customerId:string|null):Promise<Customer|Result>{
+ const cr=customerId?await admin.from('customers').select('phone,sms_consent_at,first_name,name').eq('company_id',companyId).eq('id',customerId).single():{data:null};
+ const phone=String(cr.data?.phone??'');
+ if(!/^\+1[2-9][0-9]{9}$/.test(phone))return {status:400,body:{error:'This customer has no valid mobile number. Add one on the Customers screen first.'}};
+ if(!cr.data?.sms_consent_at)return {status:400,body:{error:'This customer hasn’t agreed to texts yet. Tick “Customer agreed to texts” first.'}};
+ const stop=await admin.from('sms_suppressions').select('blocked').eq('company_id',companyId).eq('phone',phone);
+ if((stop.data??[]).some((x:{blocked:boolean})=>x.blocked))return {status:400,body:{error:'This customer replied STOP, so no texts can be sent. They can text START to the business number to sign up again.'}};
+ return {phone,customer_id:customerId,first:String(cr.data?.first_name||String(cr.data?.name??'').split(' ')[0]||'')};
+}
+/** On-the-way text for one booked job moving today: the job's crew leader (or the office); no repeat within 10 minutes, at most 3 per job. */
+async function sendOnTheWay(admin:Admin,companyId:string,jobId:string,eta:number,sentBy:string):Promise<Result>{
+ const tw=twilio();if(!tw)return {status:503,body:{error:'Texting is not set up yet. Please call the customer instead.'}};
+ if(!ETA_CHOICES.includes(eta))return {status:400,body:{error:'Choose how many minutes until you arrive.'}};
+ const jr=await admin.from('jobs').select('id,status,customer_id,move_date').eq('company_id',companyId).eq('id',jobId).single();
+ if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
+ if(jr.data.status!=='booked')return {status:400,body:{error:'The “on the way” text is for booked jobs that haven’t started yet.'}};
+ const co=await admin.from('companies').select('timezone').eq('id',companyId).single();
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:String(co.data?.timezone||'America/Chicago'),year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ if(String(jr.data.move_date).slice(0,10)!==today)return {status:400,body:{error:'This move isn’t today, so the “on the way” text can’t be sent.'}};
+ const c=await textableCustomer(admin,companyId,jr.data.customer_id);if('status' in c)return {...c,body:{...c.body,error:String(c.body.error)+' Please call the customer instead.'}};
+ const prev=await admin.from('customer_texts').select('created_at,status').eq('company_id',companyId).eq('job_id',jobId).eq('kind','on_the_way');
+ const sent=((prev.data??[]) as {created_at:string;status:string}[]).filter(t=>!['failed','undelivered'].includes(t.status));
+ const last=sent.map(t=>Date.parse(t.created_at)).sort((a,b)=>b-a)[0];
+ if(last&&Date.now()-last<10*60000){const at=new Date(last).toLocaleTimeString('en-US',{timeZone:String(co.data?.timezone||'America/Chicago'),hour:'numeric',minute:'2-digit'});
+  return {status:409,body:{error:`Already texted at ${at}. You can send an update 10 minutes after that.`}}}
+ if(sent.length>=3)return {status:409,body:{error:'Already texted 3 times for this move. Please call the customer instead.'}};
+ return deliverText(admin,tw,companyId,jobId,c,'on_the_way','crew',buildOnTheWayText(c.first,eta),sentBy,eta);
+}
 /** Day-before text for one booked job: only with texting permission, never to a number that replied STOP. Logged in customer_texts. */
 async function sendText(admin:Admin,companyId:string,jobId:string,reason:string,sentBy:string|null):Promise<Result>{
  const tw=twilio();if(!tw)return {status:503,body:{error:'Texting is not set up yet (Twilio settings are missing in Edge Function Secrets).'}};
  const jr=await admin.from('jobs').select('id,status,customer_id,move_date,arrival_time,arrival_window_end').eq('company_id',companyId).eq('id',jobId).single();
  if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
  if(jr.data.status!=='booked')return {status:400,body:{error:'The day-before text is for booked jobs only'}};
- const cr=jr.data.customer_id?await admin.from('customers').select('phone,sms_consent_at').eq('company_id',companyId).eq('id',jr.data.customer_id).single():{data:null};
- const phone=String(cr.data?.phone??'');
- if(!/^\+1[2-9][0-9]{9}$/.test(phone))return {status:400,body:{error:'This customer has no valid mobile number. Add one on the Customers screen first.'}};
- if(!cr.data?.sms_consent_at)return {status:400,body:{error:'This customer hasn’t agreed to texts yet. Tick “Customer agreed to texts” first.'}};
- const stop=await admin.from('sms_suppressions').select('blocked').eq('company_id',companyId).eq('phone',phone);
- if((stop.data??[]).some((x:{blocked:boolean})=>x.blocked))return {status:400,body:{error:'This customer replied STOP, so no texts can be sent. They can text START to the business number to sign up again.'}};
+ const c=await textableCustomer(admin,companyId,jr.data.customer_id);if('status' in c)return c;
  const body=buildReminderText(jr.data as {move_date:string;arrival_time:string|null;arrival_window_end:string|null});
- const ins=await admin.from('customer_texts').insert({company_id:companyId,job_id:jobId,customer_id:jr.data.customer_id,to_phone:phone,kind:'reminder',reason,body,sent_by:sentBy}).select('id').single();
+ return deliverText(admin,tw,companyId,jobId,c,'reminder',reason,body,sentBy,null);
+}
+/** Log, then send through Twilio with a delivery callback. */
+async function deliverText(admin:Admin,tw:NonNullable<ReturnType<typeof twilio>>,companyId:string,jobId:string,c:Customer,kind:string,reason:string,body:string,sentBy:string|null,eta:number|null):Promise<Result>{
+ const phone=c.phone;
+ const ins=await admin.from('customer_texts').insert({company_id:companyId,job_id:jobId,customer_id:c.customer_id,to_phone:phone,kind,reason,body,sent_by:sentBy,...(eta?{eta_minutes:eta}:{})}).select('id').single();
  if(ins.error||!ins.data)return {status:500,body:{error:'Could not log the text. Nothing was sent.'}};
  const id=ins.data.id as string;
  const done=(sid:string|null,status:string,err:string|null)=>admin.rpc('finish_customer_text',{text_id:id,message_sid:sid,new_status:status,provider_error:err});
@@ -379,6 +418,17 @@ export async function handler(req:Request){
    const role=mem.data?.active?mem.data.role:'';
    if(!(['owner','office_admin'].includes(role)||(role==='crew_leader'&&(asg.data??[]).length>0)))return reply({error:'Only the crew leader or the office can send the work order'},403);
    const r=await sendWorkOrder(admin,resendKey,data.company_id,data.job_id,uid,siteOf(origin));
+   return reply(r.body,r.status);
+  }
+  // "On the way" text to the customer: the job's crew leader or the office.
+  if(data.mode==='on_the_way'){
+   if(!uuid(data.job_id))return reply({error:'Invalid job'},400);
+   const uid=verified.data.user.id;
+   const [mem,asg]=await Promise.all([admin.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',uid).single(),
+    admin.from('job_assignments').select('user_id').eq('company_id',data.company_id).eq('job_id',data.job_id).eq('user_id',uid)]);
+   const role=mem.data?.active?mem.data.role:'';
+   if(!(['owner','office_admin'].includes(role)||(role==='crew_leader'&&(asg.data??[]).length>0)))return reply({error:'Only the crew leader or the office can text the customer'},403);
+   const r=await sendOnTheWay(admin,data.company_id,data.job_id,Number(data.eta_minutes),uid);
    return reply(r.body,r.status);
   }
   const me=await userClient.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',verified.data.user.id).single();

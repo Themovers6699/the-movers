@@ -772,4 +772,29 @@ await test('Menu badges: new estimates by others and new bookings since you last
  await asUser(owner,'select public.mark_seen($1,$2)',[company,'jobs']);assert.equal((await badges(owner)).jobs,0,'opening Jobs clears it');assert.equal((await badges(owner)).estimates,1,'Estimates still waiting');
  await asUser(owner,'select public.mark_seen($1,$2)',[company,'estimates']);assert.equal((await badges(owner)).estimates,0);
  assert.ok((await db.query(`select booked_at from public.jobs where id='${b1}'`)).rows[0].booked_at,'booked time recorded')});
+
+// "On the way" text (owner request 2026-12-05)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261206000000_on_the_way_text.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261206000000_on_the_way_text.sql',import.meta.url),'utf8'));
+await test('On the way: the job’s crew leader and the office see whether the customer can be texted and the last text; others cannot',async()=>{
+ const owJob=uuid(1010);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents)
+  VALUES('${owJob}','${company}','${tCust}','Text Me',app_private.company_today('${company}'),'1 A','2 B','residential','booked',2,'hourly',12000,14500);
+  INSERT INTO public.job_assignments VALUES('${company}','${owJob}','${lead}','Leader'),('${company}','${owJob}','${crewMover}','Mo Mover');`);
+ const st=async u=>(await asUser(u,'select public.on_the_way_status($1,$2) s',[company,owJob])).rows[0].s;
+ let s=await st(lead);assert.deepEqual([s.texting,s.status,s.today,s.last],['ok','booked',true,null]);
+ assert.equal((await st(owner)).texting,'ok','office too');
+ await assert.rejects(asUser(crewMover,'select public.on_the_way_status($1,$2)',[company,owJob]),/crew leader or the office/,'movers cannot');
+ const otherJob=uuid(1011);await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents)
+  VALUES('${otherJob}','${company}','${tCust}','Text Me',app_private.company_today('${company}'),'1 A','2 B','residential','booked',2,'hourly',12000,14500)`);
+ await assert.rejects(asUser(lead,'select public.on_the_way_status($1,$2)',[company,otherJob]),/crew leader or the office/,'not their job');
+ await assert.rejects(asUser(outsider,'select public.on_the_way_status($1,$2)',[company,owJob]),/crew leader or the office/);
+ await db.exec(`INSERT INTO public.customer_texts(company_id,job_id,customer_id,to_phone,kind,reason,body,status,eta_minutes) VALUES('${company}','${owJob}','${tCust}','+14695550123','on_the_way','crew','The Movers: on the way','delivered',30)`);
+ s=await st(lead);assert.deepEqual([s.last.eta_minutes,s.last.status],[30,'delivered']);
+ await assert.rejects(db.exec(`INSERT INTO public.customer_texts(company_id,job_id,to_phone,kind,body) VALUES('${company}','${owJob}','+14695550123','marketing','x')`),/customer_texts_kind_check/);
+ await db.exec(`INSERT INTO public.sms_suppressions(company_id,phone,blocked) VALUES('${company}','+14695550123',true) ON CONFLICT ON CONSTRAINT sms_suppressions_pkey DO UPDATE SET blocked=true`);
+ assert.equal((await st(lead)).texting,'stopped','a STOP is shown');
+ await db.exec(`UPDATE public.sms_suppressions SET blocked=false WHERE company_id='${company}' AND phone='+14695550123'`);
+ await db.exec(`UPDATE public.customers SET sms_consent_at=NULL,sms_consent_source=NULL WHERE id='${tCust}'`);assert.equal((await st(lead)).texting,'no_consent');
+ await db.exec(`UPDATE public.customers SET sms_consent_at=now(),sms_consent_source='office' WHERE id='${tCust}'`)});
 console.log(checks.length+' database checks passed');await db.close();

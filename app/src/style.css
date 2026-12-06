@@ -422,3 +422,8 @@ nav>button{position:relative}
 .navbadge{position:absolute;top:4px;right:6px;min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:#e5322d;color:#fff;font-size:11px;font-weight:800;line-height:1;box-shadow:0 0 0 2px #193346}
 nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 @media (max-width:900px){.navbadge{top:-6px;right:-6px}}
+
+/* "On the way" text card on the crew leader's job screen (owner request 2026-12-05) */
+.ontheway{border-left:6px solid #dba931}
+.ontheway .etas{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.ontheway .etas button{min-width:72px;padding:12px 14px;font-size:1rem}

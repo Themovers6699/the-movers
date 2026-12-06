@@ -19,7 +19,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
   if(st.op==='delete'){s.deleted.push(st.f.id??st.f.token_hash);return {error:null}}
   if(st.head)return {count:s.recentComplaints,error:null};
   if(st.op==='update'){s.updates=[...(s.updates??[]),{table,row:st.row}];return {error:null}}
-  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
+  return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='customer_texts'?(s.otw??[]):table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
    case 'company_settings':return {data:{proposal_terms:TERMS},error:null};
@@ -139,3 +139,29 @@ test('Automatic run sends due texts only when Twilio is set up; the text switch 
  const off=await call({mode:'schedule',which:'premove_text',enabled:true});assert.equal(off.status,503);
  twilioOn();assert.deepEqual(await (await auto()).json(),{ok:true,sent:1,failed:0});assert.equal(rows('customer_texts')[0].reason,'auto_day_before');
  assert.equal((await call({mode:'schedule',which:'premove_text',enabled:true})).status,200)});
+
+// ---- "On the way" text (owner request 2026-12-05; Twilio mocked, nothing is sent)
+const todayChicago=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const onTheWay=(eta=30)=>call({mode:'on_the_way',eta_minutes:eta,reason:undefined});
+const otwReady=()=>{twilioOn();s.job.move_date=todayChicago();s.customer.sms_consent_at='2026-12-01T10:00:00Z';s.role='crew_leader';s.assigned=true};
+test('On the way: wording is one plain text segment, with the first name when it fits',()=>{
+ assert.equal(fn.buildOnTheWayText('Iris',30),'The Movers: Hi Iris! Your moving crew is on the way and should arrive in about 30 minutes. Questions? 469-200-6699. Reply STOP to opt out');
+ assert.match(fn.buildOnTheWayText('Iris',60),/about 1 hour\./);assert.match(fn.buildOnTheWayText('Iris',90),/about 1 1\/2 hours\./);
+ for(const n of ['','José','Mary-Kate O\'Neil','A'.repeat(40)]){const t=fn.buildOnTheWayText(n,45);const m=fn.smsSegments(t);assert.ok(m.plain&&m.segments===1,n+': '+t)}
+ assert.match(fn.buildOnTheWayText('José',15),/^The Movers: Hi! /,'an accent would switch to Unicode, so no name')});
+test('On the way: only the job’s crew leader or the office; booked, today, with texting permission and no STOP',async()=>{
+ otwReady();s.role='mover';assert.equal((await onTheWay()).status,403);s.role='crew_leader';s.assigned=false;assert.equal((await onTheWay()).status,403,'not their job');s.assigned=true;
+ let r=await onTheWay(20);assert.equal(r.status,400);assert.match((await r.json()).error,/how many minutes/);
+ s.job.move_date='2020-01-01';r=await onTheWay();assert.equal(r.status,400);assert.match((await r.json()).error,/isn’t today/);s.job.move_date=todayChicago();
+ s.job.status='in_progress';r=await onTheWay();assert.match((await r.json()).error,/haven’t started/);s.job.status='booked';
+ s.customer.sms_consent_at=null;r=await onTheWay();assert.equal(r.status,400);assert.match((await r.json()).error,/agreed to texts.*call the customer instead/);s.customer.sms_consent_at='2026-12-01T10:00:00Z';
+ s.suppressed=['+14695550101'];r=await onTheWay();assert.match((await r.json()).error,/replied STOP/);s.suppressed=[];
+ delete env.TWILIO_ACCOUNT_SID;r=await onTheWay();assert.equal(r.status,503);assert.equal(s.twilio.length,0,'nothing went to Twilio')});
+test('On the way: sent and logged with the minutes; no repeat within 10 minutes; at most 3 per move',async()=>{
+ otwReady();let r=await onTheWay(45);assert.equal(r.status,200);const out=await r.json();assert.equal(out.segments,1);
+ assert.match(s.twilio[0].form.get('Body'),/^The Movers: Hi Iris! Your moving crew is on the way and should arrive in about 45 minutes\./);
+ const log=rows('customer_texts')[0];assert.deepEqual([log.kind,log.reason,log.eta_minutes,log.sent_by,log.to_phone],['on_the_way','crew',45,'office-user','+14695550101']);
+ s.otw=[{created_at:new Date(Date.now()-3*60000).toISOString(),status:'delivered'}];r=await onTheWay();assert.equal(r.status,409);assert.match((await r.json()).error,/Already texted at .*10 minutes/);
+ s.otw=[{created_at:new Date(Date.now()-3*60000).toISOString(),status:'failed'}];assert.equal((await onTheWay()).status,200,'a failed text does not block a retry');
+ s.otw=[1,2,3].map(h=>({created_at:new Date(Date.now()-h*3600000).toISOString(),status:'delivered'}));r=await onTheWay();assert.equal(r.status,409);assert.match((await r.json()).error,/3 times/);
+ s.otw=[];s.role='owner';s.assigned=false;assert.equal((await onTheWay()).status,200,'the office can send it too')});

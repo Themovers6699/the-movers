@@ -422,3 +422,38 @@ nav>button{position:relative}
 .navbadge{position:absolute;top:4px;right:6px;min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:#e5322d;color:#fff;font-size:11px;font-weight:800;line-height:1;box-shadow:0 0 0 2px #193346}
 nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 @media (max-width:900px){.navbadge{top:-6px;right:-6px}}
+
+/* "On the way" text card on the crew leader's job screen (owner request 2026-12-05) */
+.ontheway{border-left:6px solid #dba931}
+.ontheway .etas{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.ontheway .etas button{min-width:72px;padding:12px 14px;font-size:1rem}
+
+/* Messages: customer text conversations (owner request 2026-12-06) */
+.conversation{margin-top:8px}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:440px;min-height:120px;overflow-y:auto;padding:12px;background:#f2f5f7;border:1px solid #e1e6ea;border-radius:12px}
+.chatempty{margin:auto;text-align:center}
+.bubble{max-width:78%;padding:8px 12px;border-radius:16px;line-height:1.4;font-size:.95rem;box-shadow:0 1px 1px rgba(0,0,0,.05)}
+.bubble.in{align-self:flex-start;background:#fff;border:1px solid #dbe2e8;border-bottom-left-radius:4px}
+.bubble.out{align-self:flex-end;background:#1a3041;color:#fff;border-bottom-right-radius:4px}
+.bubbletext{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.bubblekind{display:block;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#f1c55b;margin-bottom:2px}
+.bubble small{display:block;margin-top:4px;font-size:11px;opacity:.72}
+.replybox{display:flex;gap:8px;align-items:flex-end;margin-top:10px}
+.replybox textarea{flex:1;resize:vertical;min-height:44px}
+.replybox .sendbtn{min-width:90px}
+.msglayout{display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:16px;margin-top:10px}
+.threadcol input[type=search]{width:100%;margin-bottom:8px}
+.threadlist{list-style:none;margin:0;padding:0;max-height:560px;overflow-y:auto;border:1px solid #e1e6ea;border-radius:10px}
+.threadlist li+li{border-top:1px solid #edf1f4}
+.threadlist button{position:relative;display:block;width:100%;text-align:left;background:#fff;border:0;border-radius:0;padding:10px 40px 10px 12px;color:#1a3041}
+.threadlist button:hover{background:#f6f8fa}
+.threadlist button.current{background:#e8eef3}
+.threadtop{display:flex;justify-content:space-between;gap:8px}
+.threadtop small{color:#778995;white-space:nowrap}
+.threadlast{display:block;color:#5c6f7b;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.threadlist button.unread .threadlast{color:#1a3041;font-weight:600}
+.threadcount{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:#e5322d;color:#fff;font-size:11px;font-weight:800}
+.chathead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.chathead>div{display:flex;flex-direction:column;flex:1;min-width:140px}
+.chathead .backbtn{display:none}
+@media (max-width:800px){.msglayout{grid-template-columns:1fr}.msglayout.open .threadcol{display:none}.msglayout:not(.open) .chatcol{display:none}.chathead .backbtn{display:inline-block}.bubble{max-width:88%}}

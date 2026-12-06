@@ -6,6 +6,7 @@ import {formatPhone} from './phone';
 import JobPhotos from './JobPhotos';
 import SignaturePad from './SignaturePad';
 import WorkOrderFile from './WorkOrderFile';
+import OnTheWay from './OnTheWay';
 import {mapsUrl,telUrl,stopDetails,STATUS_LABELS,SERVICE_LABELS} from './crew';
 import {contractPages,DELIVERY,PROPOSAL_TYPES,withProposalType,defaultProposalType,money,hhmm,cardFee,quoteLine,splitQuote,type Page,type PageKey,type Quote} from './workorder';
 
@@ -66,6 +67,7 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
    {d.instructions&&<p className="accessnote">📝 {d.instructions}</p>}
   </section>
 
+  {d.i_am_leader&&d.status==='booked'&&<OnTheWay companyId={companyId} jobId={jobId}/>}
   {lead&&<Contract d={d} busy={busy} onSign={(args,ok)=>run('sign_work_order',args,ok)}/>}
   {lead&&<Pricing d={d} busy={busy} companyId={companyId} run={run}/>}
   {!lead&&d.status==='booked'&&d.i_am_leader===false&&<p className="muted panel">The crew leader handles the contract, times and payment.</p>}

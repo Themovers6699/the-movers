@@ -77,7 +77,26 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
 
   <JobPhotos companyId={companyId} jobId={jobId} userId={userId}/>
   <Notes companyId={companyId} jobId={jobId} d={d} onSaved={reload}/>
+  {lead&&<NextStep d={d} busy={busy} run={run} signedDelivery={!!signed('delivery')}/>}
  </div>;
+}
+
+const goTo=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
+/** Crew phone polish (owner request 2026-12-06): a bar that stays at the bottom of the screen with the crew leader's
+ *  next step, so Start / Pause / Finish never need scrolling. */
+function NextStep({d,busy,run,signedDelivery}:{d:Detail;busy:boolean;signedDelivery:boolean;run:(fn:string,args:Record<string,unknown>,ok:string,confirm?:string)=>Promise<boolean>}){
+ const missing=d.missing_signatures??[],b=liveBill(d);
+ let text:React.ReactNode=null,actions:React.ReactNode=null;
+ if(d.status==='booked'&&missing.length){text=<>Contract: <b>{missing.length}</b> signature{missing.length===1?'':'s'} left</>;actions=<button type="button" className="go" onClick={()=>goTo('contract')}>Sign</button>}
+ else if(d.status==='booked'){text='Contract signed. Ready to start.';actions=<button type="button" className="go" disabled={busy} onClick={()=>run('start_job',{},'Job started. The clock is running.','Start the job now? The start time is recorded.')}>Start job</button>}
+ else if(d.status==='in_progress'){text=<>{d.paused_at?'Paused':'Clock'} <b>{b?hhmm(b.worked_minutes):''}</b></>;
+  actions=<>{d.paused_at?<button type="button" className="alt" disabled={busy} onClick={()=>run('pause_job',{resume:true},'Clock running again.')}>Resume</button>
+   :<button type="button" className="alt" disabled={busy} onClick={()=>run('pause_job',{resume:false},'Clock paused.')}>Pause</button>}
+   <button type="button" className="go" disabled={busy} onClick={()=>run('finish_job',{},'Job finished. Have the customer sign the delivery receipt.','Finish the job now? The finish time is recorded.')}>Finish</button></>}
+ else if(d.status==='completed'&&!signedDelivery&&!d.locked){text='Next: delivery receipt';actions=<button type="button" className="go" onClick={()=>goTo('delivery')}>Sign</button>}
+ else if(d.status==='completed'&&b&&Number(b.balance_cents)>0){text=<>Collect <b>{money(b.balance_cents)}</b></>;actions=<button type="button" className="go" onClick={()=>goTo('payment')}>Payment</button>}
+ if(!text)return null;
+ return <div className="crewbar" role="region" aria-label="Next step"><span className="crewbartext">{text}</span><span className="crewbaractions">{actions}</span></div>;
 }
 
 /** Contract page text; a quote block at the top is shown in bold. */
@@ -97,7 +116,7 @@ function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<str
  async function sign(){const text=page.key==='liability'?withProposalType(page.text,ptype):page.text;
   const ok=await onSign({page:page.key,mark:page.mark,signer_name:name,image:png,page_text:text,details:page.key==='liability'?{proposal_type:ptype}:{}},`${page.title}: ${page.mark==='initials'?'initialed':'signed'}.`);
   if(ok){const next=pages.findIndex((p,i)=>i>idx&&!d.signatures?.some(s=>s.page===p.key));if(next>=0)setIdx(next)}}
- return <section className="panel contract">
+ return <section className="panel contract" id="contract">
   <div className="sectionheading"><h2>Contract</h2><span className={'badge '+(done===pages.length?'badge-done':'badge-pending')}>{done} of {pages.length} signed</span></div>
   {done<pages.length&&d.status==='booked'&&<p className="warning">The customer must sign all pages before you can start the job.</p>}
   <div className="pager"><button type="button" className="secondary pagerbtn" aria-label="Previous page" disabled={idx===0} onClick={()=>setIdx(i=>i-1)}>‹</button>
@@ -185,7 +204,7 @@ function Pricing({d,busy,companyId,run}:{d:Detail;busy:boolean;companyId:string;
 function Delivery({d,busy,signed,onSign}:{d:Detail;busy:boolean;signed?:Signature;onSign:(args:Record<string,unknown>,ok:string)=>Promise<boolean>}){
  const [notes,setNotes]=useState(d.special_notes??''),[png,setPng]=useState(''),[name,setName]=useState(d.signatures?.find(s=>s.page==='order')?.signer_name??d.customer?.name??d.customer_name);
  const page:Page=DELIVERY;
- return <section className="panel contract"><div className="sectionheading"><h2>Delivery receipt</h2>{signed&&<span className="badge badge-done">Signed</span>}</div>
+ return <section className="panel contract" id="delivery"><div className="sectionheading"><h2>Delivery receipt</h2>{signed&&<span className="badge badge-done">Signed</span>}</div>
   <div className="contracttext">{page.text}</div>
   {signed?<><p><b>Special notes:</b> {signed.details?.special_notes||'None'}</p><div className="signedbox"><img src={signed.image} alt={`Signature of ${signed.signer_name}`}/><p>✓ Signed by <b>{signed.signer_name}</b> · {stamp(signed.signed_at)}</p></div></>
   :d.locked?<p className="muted">Not signed.</p>:<div className="signform">
@@ -204,7 +223,7 @@ function Payment({d,busy,run}:{d:Detail;busy:boolean;run:(fn:string,args:Record<
  useEffect(()=>{setAmount((bal/100).toFixed(2))},[bal]);
  const cents=dollarsToCents(amount),tipC=tip.trim()?dollarsToCents(tip):0,feeC=method==='card'&&fee&&!Number.isNaN(cents)?cardFee(cents):0;
  const charge=(Number.isNaN(cents)?0:cents)+feeC+(Number.isNaN(tipC)?0:tipC);
- return <section className="panel"><div className="sectionheading"><h2>Collect payment</h2>{bal===0&&<span className="badge badge-done">Paid</span>}</div>
+ return <section className="panel" id="payment"><div className="sectionheading"><h2>Collect payment</h2>{bal===0&&<span className="badge badge-done">Paid</span>}</div>
   <table className="billtable"><tbody>
    <tr><td>Sub-total</td><td>{money(b.subtotal_cents)}</td></tr>
    {Number(b.deposit_paid_cents)>0&&<tr><td>Deposit paid</td><td>−{money(b.deposit_paid_cents)}</td></tr>}

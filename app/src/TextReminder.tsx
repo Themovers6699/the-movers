@@ -22,7 +22,7 @@ export default function TextReminder({companyId,jobId,booked}:{companyId:string;
  })();return()=>{live=false}},[companyId,jobId,rev]);
  if(!c)return null;
  const validPhone=!!c.phone&&/^\+1[2-9][0-9]{9}$/.test(c.phone);
- async function consent(on:boolean){setBusy(true);setError('');setMsg('');
+ async function consent(on:boolean){if(!on&&!window.confirm('Remove texting permission? This customer will stop getting texts from The Movers (day-before and on the way).'))return;setBusy(true);setError('');setMsg('');
   try{const r=await supabase.rpc('set_customer_sms_consent',{target_company:companyId,target_customer:c!.id,consent:on});if(r.error)throw r.error;setMsg(on?'Saved: the customer agreed to texts.':'Saved: no texts for this customer.');setRev(n=>n+1)}
   catch(e){setError(errorText(e,'Could not save.'))}finally{setBusy(false)}}
  async function sendNow(){if(!window.confirm('Send the day-before reminder text to '+formatPhone(c!.phone)+' now?'))return;setBusy(true);setError('');setMsg('');

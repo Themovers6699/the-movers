@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 import {formatPhone} from './phone';
+import Conversation from './Conversation';
 
 type Customer={id:string;phone:string|null;sms_consent_at:string|null;sms_consent_source:string|null};
 type Sent={id:string;status:string;created_at:string;reason:string|null;error:string|null;kind:string;eta_minutes:number|null};
@@ -38,7 +39,8 @@ export default function TextReminder({companyId,jobId,booked}:{companyId:string;
    {stopped&&<p className="warning">This customer replied <b>STOP</b>, so no texts will be sent. They can text START to your business number to sign up again.</p>}
    {booked&&c.sms_consent_at&&!stopped&&<div className="btnrow"><button type="button" className="sendbtn" disabled={busy} onClick={sendNow}><span aria-hidden="true">💬</span> {busy?'Sending…':sent.some(t=>t.kind==='reminder')?'Resend day-before text':'Send day-before text'}</button></div>}
   </>}
-  {sent.length>0&&<ul className="historylist">{sent.map(t=><li key={t.id}>{label(t)} · {STATUS[t.status]??t.status}{t.error&&t.status==='failed'?` (error ${t.error})`:''} · {when(t.created_at)}{t.reason==='auto_day_before'?' · automatic':t.reason==='crew'?' · sent by the crew':''}</li>)}</ul>}
+  {validPhone?<Conversation key={rev} companyId={companyId} phone={c.phone!} jobId={jobId}/>
+   :sent.length>0&&<ul className="historylist">{sent.map(t=><li key={t.id}>{label(t)} · {STATUS[t.status]??t.status}{t.error&&t.status==='failed'?` (error ${t.error})`:''} · {when(t.created_at)}{t.reason==='auto_day_before'?' · automatic':t.reason==='crew'?' · sent by the crew':''}</li>)}</ul>}
   <p className="error" role="alert">{error}</p><p className="success" role="status">{msg}</p>
  </div>;
 }

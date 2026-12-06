@@ -28,7 +28,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
  const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
 globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
- rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
+ rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
  if(String(url).startsWith('https://api.twilio.com/')){s.twilio.push({url:String(url),form:new URLSearchParams(String(opts.body)),auth:opts.headers.Authorization});
   return new Response(JSON.stringify(s.twilioFail?{code:21610,message:'unsubscribed'}:{sid:'SM'+'e'.repeat(32),status:'queued'}),{status:s.twilioFail?400:201})}
@@ -165,3 +165,21 @@ test('On the way: sent and logged with the minutes; no repeat within 10 minutes;
  s.otw=[{created_at:new Date(Date.now()-3*60000).toISOString(),status:'failed'}];assert.equal((await onTheWay()).status,200,'a failed text does not block a retry');
  s.otw=[1,2,3].map(h=>({created_at:new Date(Date.now()-h*3600000).toISOString(),status:'delivered'}));r=await onTheWay();assert.equal(r.status,409);assert.match((await r.json()).error,/3 times/);
  s.otw=[];s.role='owner';s.assigned=false;assert.equal((await onTheWay()).status,200,'the office can send it too')});
+
+// ---- Office replies from the Messages page (owner request 2026-12-06; Twilio mocked)
+const replyTo=(body,phone='+14695550101')=>call({mode:'reply',phone,body,job_id:undefined,reason:undefined});
+test('Office reply: office only, never after STOP, only to customers who agreed or texted lately',async()=>{
+ twilioOn();s.target={stopped:false,can_reply:true,customer:{id:'cust'},job:{id:jobId}};
+ s.role='crew_leader';assert.equal((await replyTo('Hi')).status,403);s.role='owner';
+ s.target={...s.target,stopped:true,can_reply:false};let r=await replyTo('Hi');assert.equal(r.status,400);assert.match((await r.json()).error,/replied STOP/);
+ s.target={...s.target,stopped:false,can_reply:false};r=await replyTo('Hi');assert.match((await r.json()).error,/hasn’t agreed to texts/);
+ s.target={...s.target,can_reply:true};r=await replyTo('   ');assert.match((await r.json()).error,/Type a message/);
+ r=await replyTo('x'.repeat(481));assert.match((await r.json()).error,/shorter/);
+ assert.equal((await replyTo('Hi','555')).status,400);assert.equal(s.twilio.length,0,'nothing went to Twilio')});
+test('Office reply: sent as plain text, logged with who sent it and the customer’s job; daily limit',async()=>{
+ twilioOn();s.target={stopped:false,can_reply:true,customer:{id:'cust'},job:{id:jobId}};
+ const r=await replyTo('Sure — we’ll be there at 9… “see you”');assert.equal(r.status,200);
+ assert.equal(s.twilio[0].form.get('Body'),'Sure - we\'ll be there at 9... "see you"');assert.equal(fn.smsSegments(s.twilio[0].form.get('Body')).plain,true);
+ const log=rows('customer_texts')[0];assert.deepEqual([log.kind,log.reason,log.job_id,log.customer_id,log.sent_by,log.eta_minutes],['office','office',jobId,'cust','office-user',undefined]);
+ s.target={...s.target,customer:null,job:null};await replyTo('Hello');assert.equal(rows('customer_texts')[1].job_id,null,'a number with no job is fine');
+ s.otw=Array.from({length:40},()=>({id:'x'}));const lim=await replyTo('Again');assert.equal(lim.status,429)});

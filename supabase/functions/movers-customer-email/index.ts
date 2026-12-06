@@ -18,6 +18,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 // The gateway JWT check is off (config.toml) because cron and customers have no login; every mode checks its own key.
 //  * Day-before TEXT (Twilio, same secrets as movers-sms-admin): scheduled with the reminders, or office {channel:'text'}.
 //  * {mode:'on_the_way',eta_minutes} from the job's crew leader (or office): "your crew is on the way, about N minutes".
+//  * office {mode:'reply',phone,body[,job_id]}: a typed text to a customer (Messages page or the job's conversation).
 // Secrets: RESEND_API_KEY (required). Optional: CUSTOMER_EMAIL_FROM, CUSTOMER_REPLY_TO, OFFICE_EMAIL, APP_SITE_URL.
 
 const env=(name:string)=>Deno.env.get(name)??'';
@@ -123,8 +124,26 @@ async function sendText(admin:Admin,companyId:string,jobId:string,reason:string,
  const body=buildReminderText(jr.data as {move_date:string;arrival_time:string|null;arrival_window_end:string|null});
  return deliverText(admin,tw,companyId,jobId,c,'reminder',reason,body,sentBy,null);
 }
+/** Office reply: typed text made plain (curly quotes and long dashes from phones would make it the costly Unicode kind). */
+export const plainReply=(s:string)=>s.replace(/[‘’ʼ]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/ /g,' ').replace(/\r\n/g,'\n').trim();
+/** Office reply to a number (owner request 2026-12-06): never after STOP; only customers who agreed to texts or texted us in the last 30 days. */
+async function sendReply(admin:Admin,companyId:string,phone:string,text:string,jobId:string|null,sentBy:string):Promise<Result>{
+ const tw=twilio();if(!tw)return {status:503,body:{error:'Texting is not set up yet (Twilio settings are missing in Edge Function Secrets).'}};
+ if(!/^\+1[2-9][0-9]{9}$/.test(phone))return {status:400,body:{error:'Invalid phone number'}};
+ const body=plainReply(text);
+ if(!body)return {status:400,body:{error:'Type a message first.'}};
+ if(body.length>480||smsSegments(body).segments>4)return {status:400,body:{error:'Please keep the message shorter (about 3 text messages at most).'}};
+ const t=await admin.rpc('reply_target',{target_company:companyId,target_phone:phone});
+ if(t.error||!t.data)return {status:500,body:{error:'Could not check this number. Try again.'}};
+ const info=t.data as {stopped:boolean;can_reply:boolean;customer:{id:string}|null;job:{id:string}|null};
+ if(info.stopped)return {status:400,body:{error:'This customer replied STOP, so no texts can be sent. They can text START to the business number to sign up again.'}};
+ if(!info.can_reply)return {status:400,body:{error:'This customer hasn’t agreed to texts and hasn’t texted you lately. Please call them, or tick “Customer agreed to texts” on their job first.'}};
+ const recent=await admin.from('customer_texts').select('id').eq('company_id',companyId).eq('to_phone',phone).eq('kind','office').gte('created_at',new Date(Date.now()-86400000).toISOString());
+ if(((recent.data??[]) as unknown[]).length>=40)return {status:429,body:{error:'Too many texts to this number today. Please call them instead.'}};
+ return deliverText(admin,tw,companyId,jobId??info.job?.id??null,{phone,customer_id:info.customer?.id??null,first:''},'office','office',body,sentBy,null);
+}
 /** Log, then send through Twilio with a delivery callback. */
-async function deliverText(admin:Admin,tw:NonNullable<ReturnType<typeof twilio>>,companyId:string,jobId:string,c:Customer,kind:string,reason:string,body:string,sentBy:string|null,eta:number|null):Promise<Result>{
+async function deliverText(admin:Admin,tw:NonNullable<ReturnType<typeof twilio>>,companyId:string,jobId:string|null,c:Customer,kind:string,reason:string,body:string,sentBy:string|null,eta:number|null):Promise<Result>{
  const phone=c.phone;
  const ins=await admin.from('customer_texts').insert({company_id:companyId,job_id:jobId,customer_id:c.customer_id,to_phone:phone,kind,reason,body,sent_by:sentBy,...(eta?{eta_minutes:eta}:{})}).select('id').single();
  if(ins.error||!ins.data)return {status:500,body:{error:'Could not log the text. Nothing was sent.'}};
@@ -440,6 +459,11 @@ export async function handler(req:Request){
    const r=await admin.rpc('configure_email_schedule',{target_company:data.company_id,which,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
    if(r.error)return reply({error:'Could not change the automatic emails setting.'},500);
    return reply({ok:true,enabled:data.enabled===true,result:r.data});
+  }
+  if(data.mode==='reply'){
+   if(typeof data.body!=='string'||typeof data.phone!=='string')return reply({error:'Invalid request'},400);
+   const r=await sendReply(admin,data.company_id,data.phone,data.body,uuid(data.job_id)?data.job_id:null,verified.data.user.id);
+   return reply(r.body,r.status);
   }
   if(!uuid(data.job_id))return reply({error:'Invalid company or job'},400);
   if(data.channel==='text'){const r=await sendText(admin,data.company_id,data.job_id,'manual',verified.data.user.id);return reply(r.body,r.status)}

@@ -797,4 +797,33 @@ await test('On the way: the job’s crew leader and the office see whether the c
  await db.exec(`UPDATE public.sms_suppressions SET blocked=false WHERE company_id='${company}' AND phone='+14695550123'`);
  await db.exec(`UPDATE public.customers SET sms_consent_at=NULL,sms_consent_source=NULL WHERE id='${tCust}'`);assert.equal((await st(lead)).texting,'no_consent');
  await db.exec(`UPDATE public.customers SET sms_consent_at=now(),sms_consent_source='office' WHERE id='${tCust}'`)});
+
+// Messages: customers' replies in the app (owner request 2026-12-06)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261206010000_messages.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261206010000_messages.sql',import.meta.url),'utf8'));
+await test('Messages: replies from customers are kept and counted unread until the office opens the conversation; office only',async()=>{
+ const mCust=uuid(1020),ph='+14695550177',stranger='+14695550178';
+ await db.exec(`INSERT INTO public.customers(id,company_id,name,phone) VALUES('${mCust}','${company}','Reply Person','${ph}')`);
+ const before=(await asUser(owner,'select public.nav_badges($1) b',[company])).rows[0].b.messages;
+ await db.query(`select public.record_sms_test_reply($1,$2,$3,$4,null)`,[company,'SM'+'a1'.repeat(16),ph,'Hi, can you come at 9 instead?']);
+ await db.query(`select public.record_sms_test_reply($1,$2,$3,$4,null)`,[company,'SM'+'a1'.repeat(16),ph,'Hi, can you come at 9 instead?']);
+ await db.query(`select public.record_sms_test_reply($1,$2,$3,$4,null)`,[company,'SM'+'a2'.repeat(16),stranger,'spam']);
+ assert.equal(Number((await db.query(`select count(*) n from public.sms_test_messages where to_phone=$1`,[ph])).rows[0].n),1,'a customer’s number is kept once (even never texted)');
+ assert.equal(Number((await db.query(`select count(*) n from public.sms_test_messages where to_phone=$1`,[stranger])).rows[0].n),0,'unknown numbers are ignored');
+ assert.equal((await asUser(owner,'select public.nav_badges($1) b',[company])).rows[0].b.messages,before+1,'red badge');
+ const threads=(await asUser(owner,'select public.message_threads($1) t',[company])).rows[0].t;const th=threads.find(t=>t.phone===ph);
+ assert.deepEqual([th.name,th.unread,th.dir,th.last],['Reply Person',1,'in','Hi, can you come at 9 instead?']);
+ await assert.rejects(asUser(lead,'select public.message_threads($1)',[company]),/Office access/);
+ await assert.rejects(asUser(lead,'select public.open_message_thread($1,$2)',[company,ph]),/Office access/);
+ await assert.rejects(asUser(owner,'select public.reply_target($1,$2)',[company,ph]),/permission denied/,'server only');
+ await db.exec(`INSERT INTO public.customer_texts(company_id,job_id,customer_id,to_phone,kind,reason,body,status,sent_by) VALUES('${company}',NULL,'${mCust}','${ph}','office','office','Sure, 9 works!','delivered','${owner}')`);
+ const t=(await asUser(owner,'select public.open_message_thread($1,$2) t',[company,ph])).rows[0].t;
+ assert.deepEqual(t.messages.map(m=>[m.dir,m.body]),[['in','Hi, can you come at 9 instead?'],['out','Sure, 9 works!']],'oldest first');
+ assert.ok(t.messages[1].by,'office replies show who sent them');
+ assert.deepEqual([t.customer.name,t.customer.texts_ok,t.stopped,t.can_reply],['Reply Person',false,false,true],'they texted us recently, so we may reply');
+ assert.equal((await asUser(owner,'select public.message_threads($1) t',[company])).rows[0].t.find(x=>x.phone===ph).unread,0,'opened = read');
+ assert.equal((await asUser(owner,'select public.nav_badges($1) b',[company])).rows[0].b.messages,before);
+ await db.query(`select public.record_sms_test_reply($1,$2,$3,$4,'STOP')`,[company,'SM'+'a3'.repeat(16),ph,'STOP']);
+ const s=(await asUser(owner,'select public.open_message_thread($1,$2) t',[company,ph])).rows[0].t;assert.deepEqual([s.stopped,s.can_reply],[true,false],'never reply after STOP');
+ await assert.rejects(asUser(owner,'select public.open_message_thread($1,$2)',[company,'555']),/Invalid phone/)});
 console.log(checks.length+' database checks passed');await db.close();

@@ -13,7 +13,8 @@ const stamp=(t:string)=>new Date(t).toLocaleString('en-US',{month:'short',day:'n
 const money=(c:number|null)=>c==null?'—':(c/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 
 /** Cancelled jobs: newest cancellation first, searchable like the customer list, with Restore. */
-export default function CancelledJobs({companyId,timezone,onChanged}:{companyId:string;timezone:string;onChanged:()=>void}){
+/** Cancelled jobs (now a view of the Jobs page, owner request 2026-12-06: `tabs` is the Jobs view switcher). */
+export default function CancelledJobs({companyId,timezone,onChanged,tabs}:{companyId:string;timezone:string;onChanged:()=>void;tabs?:React.ReactNode}){
  const [query,setQuery]=useState(''),[rows,setRows]=useState<Row[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[rev,setRev]=useState(0);
  const [viewing,setViewing]=useState(''),[restoring,setRestoring]=useState<Row|null>(null),[emailFor,setEmailFor]=useState<{id:string;name:string;moved:boolean;detail:string}|null>(null);
  useEffect(()=>{let live=true;setLoading(true);const t=setTimeout(()=>{supabase.rpc('search_cancelled_jobs',{target_company:companyId,query:query.trim(),max_rows:200}).then(r=>{if(!live)return;if(r.error)setError(errorText(r.error,'Could not load cancelled jobs.'));else{setError('');setRows((r.data??[]) as Row[])}setLoading(false)})},query?250:0);return()=>{live=false;clearTimeout(t)}},[companyId,query,rev]);
@@ -25,8 +26,8 @@ export default function CancelledJobs({companyId,timezone,onChanged}:{companyId:
   {emailFor&&<EmailPrompt companyId={companyId} jobId={emailFor.id} kind="proposal" reason={emailFor.moved?'date_changed':'booked'} customerName={emailFor.name} detail={emailFor.detail} onClose={()=>setEmailFor(null)}/>}
   <p role="status" className="success">{notice}</p>
   <section className="panel">
-   <div className="sectionheading"><h2>Cancelled jobs</h2><span className="count">{loading?'…':`${total} ${total===1?'job':'jobs'}`}</span></div>
-   <p className="muted">Most recently cancelled first. Open a job to see everything about it, or restore it to put it back on the schedule.</p>
+   {tabs?<div className="sectionheading"><h2>Jobs</h2>{tabs}</div>:<div className="sectionheading"><h2>Cancelled jobs</h2><span className="count">{loading?'…':`${total} ${total===1?'job':'jobs'}`}</span></div>}
+   <p className="muted">{tabs&&<b>{loading?'…':`${total} cancelled ${total===1?'job':'jobs'}`}. </b>}Most recently cancelled first. Open a job to see everything about it, or restore it to put it back on the schedule.</p>
    <label>Search cancelled jobs<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, phone, email or address"/></label>
    <p className="error" role="alert">{error}</p>
    {!loading&&!rows.length?<div className="empty"><h3>{query.trim()?'No cancelled jobs match your search.':'No cancelled jobs.'}</h3><p>{query.trim()?'Try part of the name, the last 4 digits of the phone, or a street name.':'When you cancel a booked job, it is listed here.'}</p></div>

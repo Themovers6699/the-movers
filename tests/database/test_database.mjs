@@ -691,4 +691,84 @@ await test('Job search: any job past or future by name, phone (any format), emai
  const page1=await find('',[null,null,'all',2,0]),page2=await find('',[null,null,'all',2,2]);assert.equal(page1.length,2);assert.notEqual(page1[0].id,page2[0].id);assert.equal(Number(page1[0].total_matches),all.length,'total for "show more"');
  await assert.rejects(asUser(owner,'select * from public.search_jobs($1,$2,$3,$4)',[company,'','2026-06-02','2026-06-01']),/before the "from" date/);
  assert.equal((await asUser(other,'select * from public.search_jobs($1,$2)',[company2,'text me'])).rows.length,0,'other company sees none of ours')});
+
+// Referral partners (owner request 2026-12-05)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205000000_referral_partners.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205000000_referral_partners.sql',import.meta.url),'utf8'));
+const realtor=uuid(990),aptMgr=uuid(991),outsiderP=uuid(992);
+await db.exec(`INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('${realtor}','rita@realty.test',now()),('${aptMgr}','amy@apts.test',now()),('${outsiderP}','sam@nobody.test',now())`);
+let pRita,pAmy;
+await test('Partners: only the office adds them; commission is flat or %; emails are unique',async()=>{
+ await assert.rejects(asUser(lead,'select public.save_partner($1,$2)',[company,JSON.stringify({name:'X',email:'x@x.test'})]),/Office access/);
+ pRita=(await asUser(owner,'select public.save_partner($1,$2) id',[company,JSON.stringify({name:'Rita Realtor',company_name:'Rita Realty',email:'Rita@Realty.test',kind:'realtor',commission_type:'flat',commission_flat_cents:5000})])).rows[0].id;
+ pAmy=(await asUser(owner,'select public.save_partner($1,$2) id',[company,JSON.stringify({name:'Amy Manager',company_name:'Oak Apartments',email:'amy@apts.test',kind:'apartment_manager',commission_type:'percent',commission_percent:10})])).rows[0].id;
+ await assert.rejects(asUser(owner,'select public.save_partner($1,$2)',[company,JSON.stringify({name:'Dup',email:'rita@realty.test'})]),/already exists/);
+ await assert.rejects(asUser(owner,'select public.save_partner($1,$2)',[company,JSON.stringify({name:'Bad',email:'b@b.test',commission_type:'percent',commission_percent:150})]),/percentage/)});
+await test('Partner logins: linked only to the matching email, never a staff login',async()=>{
+ await assert.rejects(asUser(owner,'select public.link_partner_login($1,$2,$3)',[company,pRita,outsiderP]),/does not match/);
+ await assert.rejects(asUser(lead,'select public.link_partner_login($1,$2,$3)',[company,pRita,realtor]),/Office access/);
+ await asUser(owner,'select public.link_partner_login($1,$2,$3)',[company,pRita,realtor]);await asUser(owner,'select public.link_partner_login($1,$2,$3)',[company,pAmy,aptMgr]);
+ const pMover=(await asUser(owner,'select public.save_partner($1,$2) id',[company,JSON.stringify({name:'Mover too',email:'mover@example.test'})])).rows[0].id;
+ await assert.rejects(asUser(owner,'select public.link_partner_login($1,$2,$3)',[company,pMover,mover]),/staff login/)});
+await test('Partner portal: a partner sees only their own portal; others get nothing; partners see no company data',async()=>{
+ const portal=async u=>(await asUser(u,'select public.partner_portal() p')).rows[0].p;
+ assert.equal((await portal(realtor)).partner.name,'Rita Realtor');assert.equal(await portal(outsiderP),null);assert.equal(await portal(owner),null);
+ for(const t of ['jobs','customers','referral_partners','partner_referrals','partner_payouts','company_members'])assert.equal((await asUser(realtor,`select * from public.${t}`)).rows.length,0,t);
+ await assert.rejects(asUser(realtor,'select * from public.search_jobs($1,$2)',[company,'']),/Office access/)});
+let rRita;
+await test('Refer a client: phone or email required; terms locked in; office sees it as new',async()=>{
+ await assert.rejects(asUser(realtor,'select public.submit_referral($1)',['Jo']),/phone number or email/);
+ await assert.rejects(asUser(outsiderP,'select public.submit_referral($1,$2,$3)',['Jo','Buyer','469-555-0177']),/Partner access/);
+ await assert.rejects(asUser(realtor,'select public.submit_referral($1,$2,$3)',['Jo','Buyer','555']),/10-digit/);
+ rRita=(await asUser(realtor,'select public.submit_referral($1,$2,$3,$4,$5,$6,$7,$8) id',['Jo','Buyer','(469) 555-0177','jo@buyer.test',null,'1 Elm St, Plano','9 Oak Ave, Dallas','Moving in March'])).rows[0].id;
+ const r=(await asUser(owner,'select * from public.list_partner_referrals($1)',[company])).rows.find(x=>x.id===rRita);
+ assert.deepEqual([r.status,r.client_phone,r.partner_name,r.source,Number(r.commission_flat_cents)],['submitted','+14695550177','Rita Realtor','partner',5000]);
+ const s=(await asUser(owner,'select * from public.partner_summary($1)',[company])).rows.find(x=>x.partner_id===pRita);assert.equal(Number(s.new_referrals),1);
+ assert.equal((await asUser(realtor,'select public.partner_portal() p')).rows[0].p.referrals[0].status,'submitted')});
+await test('Commission: earned only on a completed move; flat or % of the total; locked terms; override; closing pays nothing',async()=>{
+ await db.exec(`UPDATE public.jobs SET final_total_cents=40000 WHERE id='${pB}'`);
+ await asUser(owner,'select public.update_referral($1,$2,$3,$4)',[company,rRita,'link_job',pA]);
+ await asUser(owner,'select public.save_partner($1,$2)',[company,JSON.stringify({id:pRita,name:'Rita Realtor',email:'rita@realty.test',commission_type:'flat',commission_flat_cents:9900})]);
+ const ref=async id=>(await asUser(owner,'select * from public.list_partner_referrals($1)',[company])).rows.find(x=>x.id===id);
+ assert.deepEqual([(await ref(rRita)).status,Number((await ref(rRita)).earned_cents)],['completed',5000],'old $50 terms kept after the partner\'s deal changed to $99');
+ const rAmy=(await asUser(owner,'select public.credit_job_to_partner($1,$2,$3) id',[company,pAmy,pB])).rows[0].id;
+ assert.equal(Number((await ref(rAmy)).earned_cents),4000,'10% of $400');
+ await assert.rejects(asUser(owner,'select public.credit_job_to_partner($1,$2,$3)',[company,pRita,pB]),/already credited/);
+ await asUser(owner,'select public.update_referral($1,$2,$3,null,null,$4)',[company,rAmy,'commission',2500]);assert.equal(Number((await ref(rAmy)).earned_cents),2500,'override');
+ await asUser(owner,'select public.update_referral($1,$2,$3,null,$4)',[company,rAmy,'close','duplicate']);assert.deepEqual([(await ref(rAmy)).status,Number((await ref(rAmy)).earned_cents)],['closed',0]);
+ await asUser(owner,'select public.update_referral($1,$2,$3)',[company,rAmy,'reopen']);
+ const booked=(await asUser(realtor,'select public.submit_referral($1,$2,$3) id',['Kim','Lee','4695550178'])).rows[0].id;
+ await asUser(owner,'select public.update_referral($1,$2,$3,$4)',[company,booked,'link_job',pC]);
+ await db.exec(`UPDATE public.jobs SET status='booked' WHERE id='${pC}'`);assert.deepEqual([(await ref(booked)).status,Number((await ref(booked)).earned_cents)],['booked',0],'booked: not earned yet');
+ await db.exec(`UPDATE public.jobs SET status='completed' WHERE id='${pC}'`)});
+await test('Payouts: office records them; partner sees earned, paid, owed and this year; deleting a mistake works',async()=>{
+ await assert.rejects(asUser(realtor,'select public.record_partner_payout($1,$2,$3,$4,$5)',[company,pRita,1000,'2026-12-05','zelle']),/Office access/);
+ const pay=(await asUser(owner,'select public.record_partner_payout($1,$2,$3,$4,$5,$6) id',[company,pRita,3000,'2026-12-05','zelle','ZL123'])).rows[0].id;
+ const p=(await asUser(realtor,'select public.partner_portal() p')).rows[0].p;
+ assert.equal(p.totals.earned_cents,5000+9900,'Jo ($50, old terms) + Kim ($99, new terms)');assert.equal(p.totals.paid_cents,3000);assert.equal(p.payouts[0].reference,'ZL123');
+ assert.ok(!JSON.stringify(p).match(/final_total|quoted|address|Elm St|40000/),'no prices or addresses for partners');
+ const s=(await asUser(owner,'select * from public.partner_summary($1)',[company])).rows.find(x=>x.partner_id===pRita);assert.equal(Number(s.owed_cents),5000+9900-3000);
+ await asUser(owner,'select public.delete_partner_payout($1,$2)',[company,pay]);assert.equal((await asUser(realtor,'select public.partner_portal() p')).rows[0].p.totals.paid_cents,0);
+ await asUser(owner,'select public.save_partner($1,$2)',[company,JSON.stringify({id:pAmy,name:'Amy Manager',email:'amy@apts.test',active:false})]);
+ assert.equal((await asUser(aptMgr,'select public.partner_portal() p')).rows[0].p,null,'deactivated partner loses access')});
+
+// Menu badges (owner request 2026-12-05)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205010000_nav_badges.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261205010000_nav_badges.sql',import.meta.url),'utf8'));
+await test('Menu badges: new estimates by others and new bookings since you last looked; open referrals and complaints; office only',async()=>{
+ const badges=async u=>(await asUser(u,'select public.nav_badges($1) b',[company])).rows[0].b;
+ assert.equal(await badges(lead),null,'crew get no badges');assert.equal(await badges(realtor),null,'partners get no badges');
+ const first=await badges(owner);assert.deepEqual([first.estimates,first.jobs],[0,0],'counters start at zero');
+ await db.exec(`UPDATE public.user_seen SET seen_at=clock_timestamp() WHERE user_id='${owner}'`);
+ const e1=uuid(1001),e2=uuid(1002),b1=uuid(1003);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
+  ('${e1}','${company}','${customer}','New A','2027-03-01','1 A','2 B','residential','estimate',2,'hourly',12000,14500),('${e2}','${company}','${customer}','Mine','2027-03-02','1 A','2 B','residential','estimate',2,'hourly',12000,14500),
+  ('${b1}','${company}','${customer}','Booked B','2027-03-03','1 A','2 B','residential','estimate',2,'hourly',12000,14500)`);
+ await db.exec(`UPDATE public.audit_log SET actor='${owner}' WHERE table_name='jobs' AND row_id='${e2}' AND action='INSERT'`);
+ await db.exec(`UPDATE public.jobs SET status='booked' WHERE id='${b1}'`);
+ const b=await badges(owner);assert.equal(b.estimates,1,'New A only: Mine was created by me, Booked B is booked now');assert.equal(b.jobs,1,'Booked B');
+ assert.equal(b.referrals,Number((await db.query(`select count(*) n from public.partner_referrals where job_id is null and closed_reason is null`)).rows[0].n));
+ await asUser(owner,'select public.mark_seen($1,$2)',[company,'jobs']);assert.equal((await badges(owner)).jobs,0,'opening Jobs clears it');assert.equal((await badges(owner)).estimates,1,'Estimates still waiting');
+ await asUser(owner,'select public.mark_seen($1,$2)',[company,'estimates']);assert.equal((await badges(owner)).estimates,0);
+ assert.ok((await db.query(`select booked_at from public.jobs where id='${b1}'`)).rows[0].booked_at,'booked time recorded')});
 console.log(checks.length+' database checks passed');await db.close();

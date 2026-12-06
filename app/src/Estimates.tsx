@@ -25,7 +25,9 @@ type LineRow={job_id:string;item_id:string|null;quantity:number};
 const toDollars=(c:number|null|undefined)=>c==null?'':(Number(c)/100).toFixed(2).replace(/\.00$/,'');
 const money=(n:number)=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const blank=()=>({id:'',customer_id:'',customer_name:'',first_name:'',last_name:'',phone2:'',referral_source:'',tags:[] as string[],email:'',phone:'',move_date:'',arrival_time:'',pick_up_address:'',drop_off_address:'',move_type:'residential',access_instructions:'',crew_size:'2',pricing_model:'hourly',flat:'',hours:'2',miles:'',out_of_town:false,truck_id:'',scheduleHours:'2',row_version:0,status:'estimate',arrival_window_end:'',windowChoice:'',service_type:'full_move',truck_needed:true,stops:[emptyStop('pickup'),emptyStop('dropoff')] as Stop[],service_charge_manual:false,manualService:'',lines:[] as {item_id:string;quantity:string}[]});
-export default function Estimates({companyId,customersOnly=false,onSaved,initialJobId,onClose}:{companyId:string;customersOnly?:boolean;onSaved:()=>void;initialJobId?:string;onClose?:()=>void}){
+/** A new estimate started from a partner referral (2026-12-05): the client's details are filled in. */
+export type Prefill={first_name:string;last_name:string;phone:string;email:string;move_date:string;from:string;to:string;referral_source:string};
+export default function Estimates({companyId,customersOnly=false,onSaved,initialJobId,onClose,prefill,onCreated}:{companyId:string;customersOnly?:boolean;onSaved:()=>void;initialJobId?:string;onClose?:()=>void;prefill?:Prefill;onCreated?:(jobId:string)=>void}){
  const [original,setOriginal]=useState<Estimate|null>(null);
  const [route,setRoute]=useState<{key:string;text:string;error?:string;busy?:boolean}|null>(null);
  const errorRef=useRef<HTMLParagraphElement|null>(null);
@@ -69,8 +71,14 @@ export default function Estimates({companyId,customersOnly=false,onSaved,initial
     setRoute({key:stopsKey,text:`${routeText(d.miles,d.minutes)} (from and back to ${d.depot})`})}
    catch(e){setRoute({key:stopsKey,text:'',error:errorText(e,'Could not calculate the miles. Enter them by hand.')})}},900);
   return()=>clearTimeout(t)},[wantRoute,stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+ // Partner referral -> new estimate with the client's details filled in (once, after customers and pricing load).
+ const prefilled=useRef(false);
+ useEffect(()=>{if(!prefill||loading||prefilled.current)return;prefilled.current=true;open();
+  setForm(f=>({...f,first_name:prefill.first_name,last_name:prefill.last_name,phone:prefill.phone,email:prefill.email,move_date:prefill.move_date,
+   referral_source:prefill.referral_source,tags:[...new Set([...f.tags,'referral'])],
+   stops:[{...emptyStop('pickup'),address:prefill.from},{...emptyStop('dropoff'),address:prefill.to}]}))},[loading]); // eslint-disable-line react-hooks/exhaustive-deps
  /** Back / Close: top-left "← Back" (easy to find on phones) and a Close next to Save (owner, 2026-12-04). */
- function closeForm(){if(!window.confirm('Close without saving changes?'))return;if(initialJobId)onClose?.();else setEditing(false)}
+ function closeForm(){if(!window.confirm('Close without saving changes?'))return;if(initialJobId||prefill)onClose?.();else setEditing(false)}
  const itemOf=(id:string)=>priceItems.find(p=>p.id===id);
  const lineTotal=(l:{item_id:string;quantity:string})=>{const it=itemOf(l.item_id);const q=Number(l.quantity);return it&&Number.isFinite(q)&&q>0?Math.round(it.unit_price_cents*Math.round(q*100)/100):0};
  const addOnsTotal=form.lines.reduce((s,l)=>s+lineTotal(l),0);
@@ -81,6 +89,7 @@ export default function Estimates({companyId,customersOnly=false,onSaved,initial
    // Date or arrival window changed on an existing estimate/job: offer to email the customer before closing.
    const hm=(t:string|null|undefined)=>(t??'').slice(0,5);const changed=!!original&&(String(original.move_date)!==form.move_date||hm(original.arrival_time)!==hm(form.arrival_time)||hm(original.arrival_window_end)!==(form.arrival_time?hm(form.arrival_window_end):''));
    setEditing(false);setRevision(r=>r+1);onSaved();setMessage('Saved.');
+   if(!form.id&&!initialJobId&&onCreated){onCreated(String(result.data));return}
    if(changed&&form.email.trim()){setEmailAfterSave({id:String(result.data),kind:form.status==='estimate'?'estimate':'proposal',reason:'date_changed',name:[form.first_name,form.last_name].filter(Boolean).join(' '),detail:'The date or arrival window changed.'});return}
    if(initialJobId)onClose?.()}catch(e){setError(e instanceof Error?e.message:typeof e==='object'&&e&&'message'in e?String(e.message):'Save failed. Your entries are still here.')}finally{setBusy(false)}}
  async function book(row:Estimate){if(busy||!window.confirm(`Book the move for ${row.customer_name} on ${row.move_date}? This does not collect a deposit.`))return;setBusy(true);setError('');setMessage('');try{const r=await supabase.rpc('book_estimate',{target_company:companyId,target_job:row.id});if(r.error)throw r.error;setRevision(r=>r+1);onSaved();setMessage('Job booked. You can find it under Jobs. No deposit has been collected.');if(customers.find(c=>c.id===row.customer_id)?.email?.trim())setEmailAfterSave({id:row.id,kind:'proposal',reason:'booked',name:row.customer_name,detail:'The job is booked.'})}catch(e){setError(typeof e==='object'&&e&&'message'in e?String(e.message):'Could not book this job.')}finally{setBusy(false)}}

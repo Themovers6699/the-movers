@@ -760,6 +760,7 @@ await test('Menu badges: new estimates by others and new bookings since you last
  assert.equal(await badges(lead),null,'crew get no badges');assert.equal(await badges(realtor),null,'partners get no badges');
  const first=await badges(owner);assert.deepEqual([first.estimates,first.jobs],[0,0],'counters start at zero');
  await db.exec(`UPDATE public.user_seen SET seen_at=clock_timestamp() WHERE user_id='${owner}'`);
+ await new Promise(r=>setTimeout(r,50)); // new jobs must be strictly later than "last looked" (clocks can tick coarsely)
  const e1=uuid(1001),e2=uuid(1002),b1=uuid(1003);
  await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents) VALUES
   ('${e1}','${company}','${customer}','New A','2027-03-01','1 A','2 B','residential','estimate',2,'hourly',12000,14500),('${e2}','${company}','${customer}','Mine','2027-03-02','1 A','2 B','residential','estimate',2,'hourly',12000,14500),

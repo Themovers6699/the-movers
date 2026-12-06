@@ -487,3 +487,14 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
  .crewmode .crewbar{bottom:calc(74px + env(safe-area-inset-bottom))}
  .crewbar button{padding:13px 14px}
 }
+
+/* Pricing: service charge formula as its own section (owner request 2026-12-06) */
+.formulalist{display:grid;gap:10px;margin:8px 0 14px}
+.formularow{display:grid;grid-template-columns:90px 1fr;gap:4px 12px;align-items:center;padding:10px 14px;border:1px solid #e1e6ea;border-radius:10px;background:#fafbfc}
+.formulacrew{font-size:15px}
+.formulaparts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.formulaparts .money{display:inline-flex;align-items:center;gap:3px;font-weight:700}
+.formulaparts input{width:86px;padding:9px 8px;text-align:right}
+.formulaparts .plus{font-weight:800;color:#55758a}
+.formulaex{grid-column:2}
+@media (max-width:560px){.formularow{grid-template-columns:1fr}.formulaex{grid-column:1}}

@@ -22,3 +22,11 @@ export function priceEstimate(rate:Rate,settings:Settings,date:string,minutes:nu
  }
  return {hourly,service,billed,total,addOns,deposit:outtown?Math.round(total*settings.out_of_town_deposit_percent/100):Number(settings.standard_deposit_cents)};
 }
+
+/** Pricing page example line: "Example: 30 round-trip miles → $112.50 → $115" (same math as quotes above). */
+export function formulaExample(r:{base:string;perMile:string;roundTo:string},miles=30){
+ const n=(s:string)=>/^\d+(\.\d{1,2})?$/.test(s.trim())?Math.round(Number(s)*100):NaN;const b=n(r.base),p=n(r.perMile),to=n(r.roundTo);
+ if([b,p,to].some(Number.isNaN)||to<=0)return '';const raw=b+miles*p,up=Math.ceil(raw/to)*to;
+ const usd=(c:number)=>'$'+(c/100).toFixed(2).replace(/\.00$/,'');
+ return `Example: ${miles} round-trip miles → ${usd(raw)}${up!==raw?` → ${usd(up)}`:''}`;
+}

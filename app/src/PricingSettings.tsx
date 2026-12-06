@@ -2,12 +2,12 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 import AddressInput from './AddressInput';
+import {formulaExample} from './pricing';
 
 type RateRow={crew_size:string;weekday:string;weekend:string;base:string;perMile:string;roundTo:string};
 type Item={id:string;name:string;category:'fee'|'material';unit_label:string;price:string;active:boolean};
 const dollars=(c:number|null|undefined)=>c==null?'':(Number(c)/100).toFixed(2).replace(/\.00$/,'');
 const cents=(d:string,label:string)=>{const t=d.trim();if(!/^\d+(\.\d{1,2})?$/.test(t))throw Error(`${label}: enter an amount like 110 or 1.20`);return Math.round(Number(t)*100)};
-
 export default function PricingSettings({companyId}:{companyId:string}){
  const [rates,setRates]=useState<RateRow[]>([]),[settings,setSettings]=useState({depot:'',minHours:'2',increment:'15',deposit:'50',outPct:'50'}),[items,setItems]=useState<Item[]>([]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[revision,setRevision]=useState(0);
@@ -50,19 +50,31 @@ export default function PricingSettings({companyId}:{companyId:string}){
   <p role="alert" className="error">{error}</p><p role="status" className="success">{message}</p>
   <form onSubmit={savePricing}><fieldset disabled={busy}>
    <section className="panel"><h2>Crew rates</h2>
-    <p>Hourly rates by crew size, and the service charge: <b>base + per-mile × round-trip miles</b>, rounded up. Changes apply to new quotes and to estimates/jobs when they're next edited.</p>
-    <div className="tablewrap"><table className="ratetable"><thead><tr><th>Crew</th><th>Weekday $/hr</th><th>Weekend $/hr</th><th>Service base $</th><th>Per mile $</th><th>Round up to $</th><th></th></tr></thead><tbody>
+    <p>Hourly rates by crew size. Changes apply to new quotes and to estimates/jobs when they're next edited.</p>
+    <div className="tablewrap"><table className="ratetable"><thead><tr><th>Crew</th><th>Weekday $/hr</th><th>Weekend $/hr</th><th></th></tr></thead><tbody>
      {rates.map((r,i)=><tr key={i}>
       <td><select aria-label="Crew size" value={r.crew_size} onChange={e=>setRate(i,'crew_size',e.target.value)}>{Array.from({length:10},(_,k)=>k+1).filter(n=>n===Number(r.crew_size)||!rates.some(x=>Number(x.crew_size)===n)).map(n=><option key={n} value={n}>{n} movers</option>)}</select></td>
       <td><input aria-label={`${r.crew_size} movers weekday rate`} inputMode="decimal" required value={r.weekday} onChange={e=>setRate(i,'weekday',e.target.value)}/></td>
       <td><input aria-label={`${r.crew_size} movers weekend rate`} inputMode="decimal" required value={r.weekend} onChange={e=>setRate(i,'weekend',e.target.value)}/></td>
-      <td><input aria-label={`${r.crew_size} movers service base`} inputMode="decimal" required value={r.base} onChange={e=>setRate(i,'base',e.target.value)}/></td>
-      <td><input aria-label={`${r.crew_size} movers per mile`} inputMode="decimal" required value={r.perMile} onChange={e=>setRate(i,'perMile',e.target.value)}/></td>
-      <td><input aria-label={`${r.crew_size} movers rounding`} inputMode="decimal" required value={r.roundTo} onChange={e=>setRate(i,'roundTo',e.target.value)}/></td>
       <td>{rates.length>1&&<button type="button" className="iconbtn iconbtn-remove" title="Remove this crew size" aria-label={`Remove ${r.crew_size} movers`} onClick={()=>{if(window.confirm(`Remove the ${r.crew_size}-mover rates? Existing quotes keep their prices, but new ${r.crew_size}-mover quotes won't be possible.`))setRates(rs=>rs.filter((_,j)=>j!==i))}}>✕</button>}</td>
      </tr>)}
     </tbody></table></div>
     {rates.length<10&&<button type="button" className="secondary" onClick={addRate}>+ Add crew size</button>}
+   </section>
+   {/* Its own section (owner request 2026-12-06): the formula used to sit in columns off the right edge of the table. */}
+   <section className="panel"><h2>Service charge formula</h2>
+    <p>Each crew size: <b>base fee + an amount per round-trip mile</b> (depot → stops → depot), rounded up. New quotes use the new numbers as soon as you save; quotes already sent keep their price.</p>
+    <div className="formulalist">{rates.map((r,i)=>{const ex=formulaExample(r);return <div className="formularow" key={i}>
+     <b className="formulacrew">{r.crew_size} movers</b>
+     <span className="formulaparts">
+      <span className="money"><span aria-hidden="true">$</span><input aria-label={`${r.crew_size} movers service base fee`} inputMode="decimal" required value={r.base} onChange={e=>setRate(i,'base',e.target.value)}/></span> base
+      <span className="plus">+</span>
+      <span className="money"><span aria-hidden="true">$</span><input aria-label={`${r.crew_size} movers per mile`} inputMode="decimal" required value={r.perMile} onChange={e=>setRate(i,'perMile',e.target.value)}/></span> per mile,
+      rounded up to the next <span className="money"><span aria-hidden="true">$</span><input aria-label={`${r.crew_size} movers rounding`} inputMode="decimal" required value={r.roundTo} onChange={e=>setRate(i,'roundTo',e.target.value)}/></span>
+     </span>
+     <small className="muted formulaex">{ex}</small>
+    </div>})}</div>
+    <button className="primary">{busy?'Saving…':'Save rates and formula'}</button>
    </section>
    <section className="panel"><h2>General pricing rules</h2>
     <div className="fields">

@@ -17,6 +17,13 @@ export default function OfficeWorkOrder({companyId,jobId,status}:{companyId:stri
  const b=d.bill;const sig=(k:string)=>d.signatures?.find(s=>s.page===k);
  async function saveDeposit(){const cents=Math.round(Number(dep.replace(/[$,]/g,''))*100);if(!Number.isFinite(cents)||cents<0){setError('Enter the deposit amount.');return}
   setBusy(true);setError('');setMsg('');try{const r=await supabase.rpc('set_deposit_paid',{target_company:companyId,target_job:jobId,cents});if(r.error)throw r.error;setMsg('Deposit saved.');setRev(n=>n+1)}catch(e){setError(errorText(e,'Could not save the deposit.'))}finally{setBusy(false)}}
+ /** Resend the signed work order (receipt) to the customer (owner request 2026-12-06). Same email as after payment. */
+ async function sendCopy(){const to=d?.customer?.email?.trim()||'the customer';
+  if(!window.confirm(`Email a copy of the signed work order to ${to}?`))return;setBusy(true);setError('');setMsg('');
+  try{const r=await supabase.functions.invoke('movers-customer-email',{body:{mode:'work_order',company_id:companyId,job_id:jobId}});
+   if(r.error){let m='The email could not be sent.';try{const b=await r.error.context.json();m=b.error??m}catch{/* keep generic */}throw Error(m)}
+   setMsg(`Copy of the signed work order emailed to ${(r.data as {to?:string})?.to??to}.`)}
+  catch(e){setError(errorText(e,'The email could not be sent.'))}finally{setBusy(false)}}
  async function open(path:string){const s=await supabase.storage.from('job-documents').createSignedUrl(path,600);if(s.error){setError(errorText(s.error,'Could not open the file.'));return}window.open(s.data.signedUrl,'_blank','noopener')}
  return <section className="panel jobpanel">
   <div className="sectionheading"><h2>Work order</h2>{d.locked?<span className="badge badge-done">Paid</span>:<span className="badge badge-pending">{d.status==='booked'?'Not started':d.status==='in_progress'?'In progress':'Awaiting payment'}</span>}</div>
@@ -35,7 +42,8 @@ export default function OfficeWorkOrder({companyId,jobId,status}:{companyId:stri
   {d.special_notes&&<p><b>Special notes (delivery):</b> {d.special_notes}</p>}
   <div className="fields"><label>Deposit already paid ($)<input inputMode="decimal" value={dep} onChange={e=>setDep(e.target.value)}/></label></div>
   <button type="button" className="secondary" disabled={busy} onClick={saveDeposit}>Save deposit</button>
-  {(d.documents??[]).length>0&&<><h3>Files</h3><div className="btnrow">{d.documents!.map(x=><button type="button" key={x.id} className="secondary" onClick={()=>open(x.object_path)}>📄 Signed work order · {stamp(x.created_at)}</button>)}</div></>}
+  {(d.documents??[]).length>0&&<><h3>Files</h3><div className="btnrow">{d.documents!.map(x=><button type="button" key={x.id} className="secondary" onClick={()=>open(x.object_path)}>📄 Signed work order · {stamp(x.created_at)}</button>)}
+   <button type="button" className="sendbtn" disabled={busy} onClick={sendCopy}>{busy?'Sending…':'Send copy to customer'}</button></div></>}
   {error&&<p className="error" role="alert">{error}</p>}{msg&&<p className="success">{msg}</p>}
  </section>;
 }

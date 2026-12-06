@@ -104,6 +104,7 @@ test('Signed work order: the job’s crew leader or the office emails the saved 
  s.role='mover';assert.equal((await workOrder()).status,403);s.role='crew_leader';s.assigned=false;assert.equal((await workOrder()).status,403,'not their job');s.assigned=true;
  const r=await workOrder();assert.equal(r.status,200);const m=s.sends[0].body;assert.deepEqual(m.to,['iris@example.test']);assert.equal(m.reply_to,'move@themoverz.com');assert.match(m.subject,/Your signed work order – The Movers \(move 11\/30\/2026\)/);
  assert.equal(m.attachments[0].filename,'The-Movers-work-order-11-30-2026.pdf');assert.ok(m.attachments[0].content.length>1000);assert.match(m.html,/Hi Iris,/);assert.equal(rows('customer_emails')[0].kind,'work_order');
+ assert.ok(m.html.includes(SITE+'/brand/email-work-order.jpg'),'its own "move complete" banner');assert.ok(!m.html.includes('email-proposal.jpg'),'not the proposal banner');
  s.role='owner';s.assigned=false;assert.equal((await workOrder()).status,200,'office can resend')});
 test('Work order email: nothing saved yet, or no customer email, gives a clear message',async()=>{s.role='owner';s.docs=[];let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Save the signed work order first/);
  s.docs=[{object_path:'missing.pdf'}];assert.equal((await workOrder()).status,502);s.docs=[{object_path:'x.pdf'}];s.customer.email='';r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/no email address/);assert.equal(s.sends.length,0)});

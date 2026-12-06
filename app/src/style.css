@@ -457,3 +457,33 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .chathead>div{display:flex;flex-direction:column;flex:1;min-width:140px}
 .chathead .backbtn{display:none}
 @media (max-width:800px){.msglayout{grid-template-columns:1fr}.msglayout.open .threadcol{display:none}.msglayout:not(.open) .chatcol{display:none}.chathead .backbtn{display:inline-block}.bubble{max-width:88%}}
+
+/* Crew phone polish (owner request 2026-12-06) */
+/* Next step bar on the crew leader's job screen: stays at the bottom of the screen. */
+.crewbar{position:sticky;bottom:10px;z-index:30;display:flex;align-items:center;gap:10px;margin:14px 0 0;padding:10px 12px 10px 16px;background:#1a3041;color:#fff;border-radius:14px;box-shadow:0 4px 18px rgba(16,32,44,.28)}
+.crewbartext{flex:1;min-width:0;font-size:15px;line-height:1.3}
+.crewbartext b{font-size:17px}
+.crewbaractions{display:flex;gap:8px}
+.crewbar button{border:0;border-radius:10px;padding:13px 18px;font-size:16px;font-weight:800;min-height:48px}
+.crewbar .go{background:#dba931;color:#1a3041}
+.crewbar .alt{background:#3a5a70;color:#fff}
+/* Today's jobs stand out in My jobs. */
+.crewcard.today{background:#fffaf0;box-shadow:0 0 0 2px #f0d690}
+.crewcard.today .crewcardtop b{color:#a26c00}
+@media (max-width:700px){
+ /* 16px stops phones zooming in when a box is tapped. */
+ input,select,textarea{font-size:16px}
+}
+@media (max-width:650px){
+ .crewmode header{min-height:0;padding:10px 14px;align-items:center;flex-wrap:nowrap}
+ .crewmode .account span{display:none}
+ .crewmode .pagetitle{display:none}
+ .crewmode .dashboard{padding-bottom:96px}
+ /* Crew menu becomes a tab bar at the bottom, like phone apps. */
+ .crewmode nav.single{position:fixed;left:0;right:0;bottom:0;z-index:60;flex-wrap:nowrap;gap:6px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -2px 12px rgba(0,0,0,.22)}
+ .crewmode nav.single label,.crewmode nav.single .rolebadge{display:none}
+ .crewmode nav.single>button{flex:1;text-align:center;padding:13px 4px;font-size:15px;font-weight:700;border-radius:10px}
+ .crewmode nav.single>button .navbadge{top:2px;right:8px}
+ .crewmode .crewbar{bottom:calc(74px + env(safe-area-inset-bottom))}
+ .crewbar button{padding:13px 14px}
+}

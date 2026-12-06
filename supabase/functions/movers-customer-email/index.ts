@@ -338,7 +338,8 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
 /** Email of the signed work order (latest saved PDF) to the customer. */
 export function buildWorkOrderEmail(firstName:string,moveDate:string,site:string){
  const subject=`Your signed work order – The Movers (move ${mdy(moveDate)})`;
- const html=page(`<img src="${esc(site)}${BANNER.proposal[0]}" alt="The Movers" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">
+ // Its own banner (owner's picture 2026-12-06: "Your move is complete. Thank you for moving with us."), not the proposal's.
+ const html=page(`<img src="${esc(site)}brand/email-work-order.jpg" alt="Your move is complete. Thank you for moving with us." width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">
 ${P(`Hi ${esc(firstName)},`)}${P(`Thank you for moving with <b>THE MOVERS</b>! Attached is your signed work order for your move on <b>${esc(mdy(moveDate))}</b>, with the times, charges, payment and signatures. Please keep it for your records.`)}
 ${P('Questions about your move or your bill? Just reply to this email or call us at <b>469-200-6699</b>.')}${P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')}${signature(site)}`);
  const text=[`Hi ${firstName},`,'',`Thank you for moving with THE MOVERS! Attached is your signed work order for your move on ${mdy(moveDate)}. Please keep it for your records.`,'','Questions? Reply to this email or call 469-200-6699.','','The Movers · '+ADDRESS,'469-200-6699 · www.themoverz.com'].join('\n');

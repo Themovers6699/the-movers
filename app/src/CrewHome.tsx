@@ -40,7 +40,7 @@ export default function CrewHome({companyId,userId,timezone='America/Chicago',on
   {training>0&&<div className="trainingbanner" role="status"><span aria-hidden="true">📚</span><span>You have <b>{training}</b> required training item{training===1?'':'s'} to finish.</span>{onOpenTraining&&<button type="button" className="primary" onClick={onOpenTraining}>Open training</button>}</div>}
   {error&&<p role="alert" className="error">{error}</p>}
   {loading?<p>Loading your jobs…</p>:!visible.length?<div className="empty"><h3>No jobs assigned yet.</h3><p>The office will assign you to jobs. They appear here as soon as they do.</p></div>:
-  <div className="crewlist">{visible.map(j=><button type="button" key={j.id} className={'crewcard status-'+j.status} onClick={()=>setOpenId(j.id)}>
+  <div className="crewlist">{visible.map(j=><button type="button" key={j.id} className={'crewcard status-'+j.status+(j.move_date===today&&j.status!=='cancelled'?' today':'')} onClick={()=>setOpenId(j.id)}>
    <span className="crewcardtop"><b>{dayLabel(today,j.move_date)}</b> · {formatWindow(j.arrival_time,j.arrival_window_end)}<span className={'badge '+(j.status==='in_progress'?'badge-pending':j.status==='completed'?'badge-done':j.status==='cancelled'?'badge-off':'badge-on')}>{STATUS_LABELS[j.status]??j.status}</span></span>
    <strong>{j.customer_name}</strong>
    <span className="crewroute">{j.first_address}{j.stop_count>1?<> → {j.last_address}</>:null}{j.stop_count>2?<small> (+{j.stop_count-2} more)</small>:null}</span>

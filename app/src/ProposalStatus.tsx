@@ -1,7 +1,6 @@
 import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import EmailPrompt from './EmailPrompt';
-import TextReminder from './TextReminder';
 
 type Row={id:string;to_email:string;sent_at:string;agreed_at:string|null;agreed_name:string|null;content:{updated?:boolean}};
 type Mail={id:string;subject:string;to_email:string;status:string;error:string|null;created_at:string;kind:string};
@@ -22,7 +21,6 @@ export default function ProposalStatus({companyId,jobId,status,customerName,hasE
   <div className="sectionheading"><h2>{done?'Customer emails':'Written Proposal'}</h2><div className="btnrow">{booked&&<button type="button" className="sendbtn" disabled={!hasEmail} title={hasEmail?undefined:'Add the customer’s email first'} onClick={()=>setRemind(true)}><span aria-hidden="true">✉</span> {reminderSent?'Resend day-before email':'Send day-before email'}</button>}{(booked||done||status==='estimate')&&<button type="button" className={done?(reviewSent?'secondary':'primary'):'sendbtn'} disabled={!hasEmail} title={hasEmail?undefined:'Add the customer’s email first'} onClick={()=>setAsk(true)}>{!done&&<span aria-hidden="true">✉ </span>}{done?(reviewSent?'Resend thank-you & review request':'Send thank-you & review request'):booked?(latest?'Resend Written Proposal':'Send Written Proposal'):'Email estimate'}</button>}</div></div>{done&&<p className={reviewSent?'agreed':'muted'}>{reviewSent?<>✓ Thank-you &amp; review request sent {when(reviewSent.created_at)}</>:'The move is complete. Send a thank-you with links to review you on Google, Facebook, Yelp and BBB.'}</p>}
   {remind&&<EmailPrompt companyId={companyId} jobId={jobId} kind="reminder" reason="manual" customerName={customerName} onClose={()=>{setRemind(false);setRev(r=>r+1)}}/>}
   {booked&&<p className="muted">{reminderSent?<>✓ Day-before email sent {when(reminderSent.created_at)}.</>:'The day-before email (with the checklist) goes out automatically when it’s switched on under Pricing.'}</p>}
-  {(booked||status==='estimate')&&<TextReminder companyId={companyId} jobId={jobId} booked={booked}/>}
   {problems>0&&<p className="warning">⚠ <b>The customer reported a problem</b> with this move. See <b>Complaints</b> in the menu.</p>}{!hasEmail&&<p className="warning">This customer has no email address. Add one above to send emails.</p>}
   {!latest?done?null:<p className="muted">{booked?'No Written Proposal has been sent for this job yet.':'The Written Proposal is sent once the job is booked.'}</p>
   :latest.agreed_at?<p className="agreed">✓ <b>Agreed</b> by <b>{latest.agreed_name}</b> on {when(latest.agreed_at)}</p>

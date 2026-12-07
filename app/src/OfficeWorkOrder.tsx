@@ -16,7 +16,7 @@ export default function OfficeWorkOrder({companyId,jobId,status}:{companyId:stri
  if(!d)return error?<section className="panel jobpanel"><p className="error">{error}</p></section>:null;
  const b=d.bill;const sig=(k:string)=>d.signatures?.find(s=>s.page===k);
  async function saveDeposit(){const cents=Math.round(Number(dep.replace(/[$,]/g,''))*100);if(!Number.isFinite(cents)||cents<0){setError('Enter the deposit amount.');return}
-  setBusy(true);setError('');setMsg('');try{const r=await supabase.rpc('set_deposit_paid',{target_company:companyId,target_job:jobId,cents});if(r.error)throw r.error;setMsg('Deposit saved.');setRev(n=>n+1)}catch(e){setError(errorText(e,'Could not save the deposit.'))}finally{setBusy(false)}}
+  setBusy(true);setError('');setMsg('');try{const r=await supabase.rpc('set_deposit_paid',{target_company:companyId,target_job:jobId,cents});if(r.error)throw r.error;setMsg('Deposit saved.');setRev(n=>n+1);window.dispatchEvent(new Event('movers:deposit'))}catch(e){setError(errorText(e,'Could not save the deposit.'))}finally{setBusy(false)}}
  /** Resend the signed work order (receipt) to the customer (owner request 2026-12-06). Same email as after payment. */
  async function sendCopy(){const to=d?.customer?.email?.trim()||'the customer';
   if(!window.confirm(`Email a copy of the signed work order to ${to}?`))return;setBusy(true);setError('');setMsg('');

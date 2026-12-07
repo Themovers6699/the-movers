@@ -30,3 +30,11 @@ verify_jwt = true
 [functions.movers-sms-webhook]
 # Twilio does not send a Supabase JWT. The function verifies Twilio's signature instead.
 verify_jwt = false
+
+[functions.movers-square]
+# OFF on purpose: customers pay their deposit from the Written Proposal page without logging in (proposal link code); office requests check the login inside.
+verify_jwt = false
+
+[functions.movers-square-webhook]
+# OFF on purpose: called by Square; every message is checked against Square's signature (SQUARE_WEBHOOK_SIGNATURE_KEY).
+verify_jwt = false

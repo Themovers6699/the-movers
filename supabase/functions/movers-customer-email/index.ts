@@ -70,9 +70,10 @@ export function smsSegments(t:string){
 export function buildReminderText(job:{move_date:string;arrival_time:string|null;arrival_window_end:string|null}){
  const day=new Date(job.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})+' '+mdy(job.move_date).slice(0,5);
  const w=shortWindow(job.arrival_time,job.arrival_window_end)||'TBD';
- const full=`The Movers: Your move is tomorrow, ${day}, arrival ${w}. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out`;
+ // No "tomorrow" (owner 2026-12-06): a same-day job sent by hand would read wrong; the day and date say it all.
+ const full=`The Movers: Your move is ${day}, arrival ${w}. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out`;
  const s=smsSegments(full);if(s.plain&&s.segments<=2)return full;
- return `The Movers: Your move is tomorrow, ${day}, arrival ${w}. Your checklist is in your email. Questions? 469-200-6699. Reply STOP to opt out`;
+ return `The Movers: Your move is ${day}, arrival ${w}. Your checklist is in your email. Questions? 469-200-6699. Reply STOP to opt out`;
 }
 const twilio=()=>{const sid=env('TWILIO_ACCOUNT_SID'),token=env('TWILIO_AUTH_TOKEN'),from=env('TWILIO_FROM_NUMBER'),service=env('TWILIO_MESSAGING_SERVICE_SID');
  return /^AC[a-f0-9]{32}$/i.test(sid)&&token&&/^\+1[2-9][0-9]{9}$/.test(from)&&(!service||/^MG[a-f0-9]{32}$/i.test(service))?{sid,token,from,service}:null};
@@ -200,7 +201,8 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
   return {kind,updated:false,terms:[],paragraphs:[`Hi ${hi},`,
    `Thank you for choosing **THE MOVERS** for your move on **${mdy(job.move_date)}**! We hope everything arrived safely and that you're settling in well.`,
    'Reviews from customers like you help other families find a mover they can trust. Would you take a minute to share your experience?']}}
- if(kind==='reminder')p.push(`Hi ${(firstName||name).trim()},`,'Your move with **THE MOVERS** is **tomorrow**! Here are your move details and a short checklist to help everything go smoothly.');
+ // The date, not "tomorrow" (owner 2026-12-06): same-day jobs sent by hand would read wrong.
+ if(kind==='reminder')p.push(`Hi ${(firstName||name).trim()},`,`Your move with **THE MOVERS** is on **${new Date(job.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}**! Here are your move details and a short checklist to help everything go smoothly.`);
  else if(updated)p.push(kind==='proposal'?'**THIS IS AN UPDATED WRITTEN PROPOSAL. IT REPLACES ANY EARLIER PROPOSAL FOR THIS MOVE.**':'**THIS IS AN UPDATED ESTIMATE. IT REPLACES ANY EARLIER ESTIMATE FOR THIS MOVE.**');
  if(kind!=='reminder')p.push(`This is a ${kind==='proposal'?'written proposal':'moving estimate'} for **${name.toUpperCase()}** provided by **THE MOVERS**`);
  const w=shortWindow(job.arrival_time,job.arrival_window_end);
@@ -232,7 +234,7 @@ ${inner}
 </td></tr></table></td></tr></table></body></html>`;
 
 export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl:string|null=null){
- const subject=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is tomorrow! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
+ const subject=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is coming up! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
  const banner=`<img src="${esc(site)}${BANNER[c.kind][0]}" alt="${esc(BANNER[c.kind][1])}" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">`;
  let body:string;
  if(c.kind==='review'){
@@ -246,7 +248,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   const list=`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 20px 0;"><tr><td style="background:#f5f7f9;border-left:4px solid #1a3041;border-radius:6px;padding:16px 18px;">
 <p style="margin:0 0 10px 0;font-size:16px;"><b>GETTING READY FOR YOUR MOVE</b></p>
 <ol style="margin:0;padding-left:22px;font-size:15px;line-height:1.55;">${c.terms.map(t=>`<li style="margin:0 0 8px 0;">${rich(t)}</li>`).join('')}</ol></td></tr></table>`;
-  body=c.paragraphs.map(x=>P(rich(x))).join('\n')+list+P('The checklist is also attached as a PDF you can print or save.','font-size:14px;color:#555555;')+P('Questions, or has anything changed? Just reply to this email or call us at <b>469-200-6699</b>. See you tomorrow!');
+  body=c.paragraphs.map(x=>P(rich(x))).join('\n')+list+P('The checklist is also attached as a PDF you can print or save.','font-size:14px;color:#555555;')+P('Questions, or has anything changed? Just reply to this email or call us at <b>469-200-6699</b>. See you soon!');
  }else{
   const termsHtml=c.terms.length?`<div style="margin:4px 0 18px 0;font-size:14px;line-height:1.55;">${c.terms.map(t=>t?`<div><b>***</b> ${rich(t)}</div>`:'<div style="height:18px"></div>').join('')}</div>`:'';
   const agree=agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
@@ -256,7 +258,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
  }
  const html=page(banner+body+P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')+signature(site));
  const text=c.kind==='reminder'
-  ?[...c.paragraphs.map(plain),'','GETTING READY FOR YOUR MOVE (also attached as a PDF):',...c.terms.map((t,i)=>`${i+1}. ${plain(t)}`),'','Questions, or has anything changed? Reply to this email or call 469-200-6699. See you tomorrow!']
+  ?[...c.paragraphs.map(plain),'','GETTING READY FOR YOUR MOVE (also attached as a PDF):',...c.terms.map((t,i)=>`${i+1}. ${plain(t)}`),'','Questions, or has anything changed? Reply to this email or call 469-200-6699. See you soon!']
   :c.kind==='review'
   ?[...c.paragraphs.slice(0,2),'','Questions or concerns regarding your move? Please tell us first. We read every message and will do our best to make it right. Message us directly:',problemUrl??'','(or call 469-200-6699, or reply to this email)','',c.paragraphs[2]??'',...REVIEW_LINKS.map(([n,u])=>`Review us on ${n}: ${u}`)].map(plain)
   :[...c.paragraphs.map(plain),'',...c.terms.map(t=>t?'*** '+plain(t):''),'',

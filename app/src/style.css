@@ -498,3 +498,29 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .formulaparts .plus{font-weight:800;color:#55758a}
 .formulaex{grid-column:2}
 @media (max-width:560px){.formularow{grid-template-columns:1fr}.formulaex{grid-column:1}}
+
+/* Square card payments (owner request 2026-12-06) */
+.squarepay .payrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.squarepay .payrow select{width:auto;min-width:230px}
+.squarepay .payrow input{width:140px}
+.paylinks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px;max-width:920px}
+.paylink{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid #e1e6ea;border-left:5px solid #dba931;border-radius:8px;background:#fff}
+.paylink.paid{border-left-color:#2e7d4f}
+.paylink.failed,.paylink.cancelled{border-left-color:#a33c38;opacity:.75}
+.paylink>div{flex:1;min-width:220px}
+.paylink .btnrow{display:flex;gap:6px}
+.depositpay{margin-top:12px;padding:14px 16px;border-radius:10px;background:#fff;border:1px solid #ecd28a}
+.depositpay p{margin:0 0 10px}
+.depositpay .muted{margin:8px 0 0;font-size:13px}
+
+/* Estimate preview: deposit paid (owner report 2026-12-06) */
+.depositok{color:#2e7d4f;font-weight:700}
+
+/* Text messages: its own job panel above Change history (owner request 2026-12-06) */
+.panel.jobpanel.textpanel{margin:14px 0;padding:18px 22px}
+.panel.textpanel h2{margin:0 0 8px}
+
+/* Crew: charge the card in the Square app (owner request 2026-12-06) */
+.squarecharge{margin:6px 0 10px;padding:12px;border:1px solid #d5dee5;border-radius:10px;background:#f7f9fb}
+.squarecharge .bigbtn{margin-top:0}
+.squarecharge p{margin:6px 0 0}

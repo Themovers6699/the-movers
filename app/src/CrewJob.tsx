@@ -7,6 +7,7 @@ import JobPhotos from './JobPhotos';
 import SignaturePad from './SignaturePad';
 import WorkOrderFile from './WorkOrderFile';
 import OnTheWay from './OnTheWay';
+import {platform,squareAppLink,type Start} from './squarepos';
 import {mapsUrl,telUrl,stopDetails,STATUS_LABELS,SERVICE_LABELS} from './crew';
 import {contractPages,DELIVERY,PROPOSAL_TYPES,withProposalType,defaultProposalType,money,hhmm,cardFee,quoteLine,splitQuote,type Page,type PageKey,type Quote} from './workorder';
 
@@ -72,7 +73,7 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
   {lead&&<Pricing d={d} busy={busy} companyId={companyId} run={run}/>}
   {!lead&&d.status==='booked'&&d.i_am_leader===false&&<p className="muted panel">The crew leader handles the contract, times and payment.</p>}
   {lead&&d.status==='completed'&&<Delivery d={d} busy={busy} signed={signed('delivery')} onSign={(args,ok)=>run('sign_work_order',args,ok)}/>}
-  {lead&&d.status==='completed'&&signed('delivery')&&<Payment d={d} busy={busy} run={run}/>}
+  {lead&&d.status==='completed'&&signed('delivery')&&<Payment d={d} busy={busy} run={run} companyId={companyId}/>}
   {lead&&d.status==='completed'&&d.bill&&Number(d.bill.balance_cents)===0&&Number(d.bill.paid_cents)>0&&<WorkOrderFile companyId={companyId} userId={userId} d={d} onSaved={reload}/>}
 
   <JobPhotos companyId={companyId} jobId={jobId} userId={userId}/>
@@ -217,7 +218,18 @@ function Delivery({d,busy,signed,onSign}:{d:Detail;busy:boolean;signed?:Signatur
 }
 
 const METHODS:[string,string][]=[['cash','💵 Cash'],['card','💳 Card'],['zelle','Zelle'],['check','Check']];
-function Payment({d,busy,run}:{d:Detail;busy:boolean;run:(fn:string,args:Record<string,unknown>,ok:string,confirm?:string)=>Promise<boolean>}){
+function Payment({d,busy,run,companyId}:{d:Detail;busy:boolean;companyId:string;run:(fn:string,args:Record<string,unknown>,ok:string,confirm?:string)=>Promise<boolean>}){
+ const [charging,setCharging]=useState(false),[chargeError,setChargeError]=useState('');
+ /** Open the Square app with this exact amount (owner request 2026-12-06); Square sends the phone back to /square-return/. */
+ async function chargeInSquare(amountCents:number,feeCents:number,tipCents:number){
+  const p=platform(navigator.userAgent);setChargeError('');
+  if(p==='other'){setChargeError('The Square app charge works on the crew phone or tablet. On a computer, run the card in Square and record it below.');return}
+  setCharging(true);
+  try{const r=await supabase.functions.invoke('movers-square',{body:{mode:'pos_start',company_id:companyId,job_id:d.id,amount_cents:amountCents,card_fee_cents:feeCents,tip_cents:tipCents}});
+   if(r.error){let m='Could not open the Square app.';try{const b=await r.error.context.json();m=b.error??m}catch{/* keep generic */}throw Error(m)}
+   const link=squareAppLink(p,r.data as Start);if(!link)throw Error('Could not open the Square app.');
+   window.location.href=link;setTimeout(()=>setCharging(false),4000)}
+  catch(e){setChargeError(errorText(e,'Could not open the Square app.'));setCharging(false)}}
  const b=d.bill!;const bal=Number(b.balance_cents);
  const [method,setMethod]=useState(''),[amount,setAmount]=useState((bal/100).toFixed(2)),[fee,setFee]=useState(true),[tip,setTip]=useState(''),[ref,setRef]=useState('');
  useEffect(()=>{setAmount((bal/100).toFixed(2))},[bal]);
@@ -242,7 +254,11 @@ function Payment({d,busy,run}:{d:Detail;busy:boolean;run:(fn:string,args:Record<
      {method==='check'&&<label>Check number<input value={ref} maxLength={40} onChange={e=>setRef(e.target.value)}/></label>}
      {method==='zelle'&&<label>Zelle confirmation (optional)<input value={ref} maxLength={60} onChange={e=>setRef(e.target.value)}/></label>}</div>
     {method==='card'&&<label className="checkline"><input type="checkbox" checked={fee} onChange={e=>setFee(e.target.checked)}/> Add 3% card fee ({money(Number.isNaN(cents)?0:cardFee(cents))})</label>}
-    {method==='card'&&<p className="muted">Run the card on the Square app/reader for the amount below, then record it here.</p>}
+    {method==='card'&&<div className="squarecharge">
+     <button type="button" className="primary bigbtn" disabled={busy||charging||Number.isNaN(cents)||cents<=0||cents>bal||Number.isNaN(tipC)} onClick={()=>chargeInSquare(cents,feeC,tipC||0)}>{charging?'Opening Square…':`Charge ${money(charge)} in Square`}</button>
+     <p className="muted">Opens the Square app with this amount. After the card goes through, Square brings you back and the payment is recorded on the job by itself.</p>
+     {chargeError&&<p className="error" role="alert">{chargeError}</p>}
+     <p className="muted"><b>Already charged in Square another way?</b> Record it with the button below.</p></div>}
     <p className="chargebox">{method==='card'?'Charge the card':'Collect'}: <b>{money(charge)}</b></p>
     <button type="button" className="primary bigbtn" disabled={busy||Number.isNaN(cents)||cents<=0||cents>bal||Number.isNaN(tipC)||(method==='check'&&!ref.trim())}
      onClick={()=>run('record_job_payment',{method,amount_cents:cents,tip_cents:tipC||0,card_fee_cents:feeC,reference:ref||null},cents===bal?'Payment recorded. The job is paid.':'Partial payment recorded.',`Record ${money(charge)} paid by ${method}? After this, times and items are locked.`)}>Record payment</button>

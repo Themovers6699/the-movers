@@ -532,3 +532,21 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 /* 'Back to jobs' as a gold button like 'Save job changes' (owner 2026-12-07) */
 .backlink{background:#efbf49;color:#173043;padding:10px 18px 10px 14px;border-radius:6px;margin:0 0 12px}
 .backlink:hover:not(:disabled){background:#e3b13a}
+
+/* Truck colors on the calendars (owner request 2026-12-07) */
+.truckchip{display:inline-block;border-radius:4px;padding:0 5px;font-weight:700;line-height:1.5;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dateday .dayjob.truckchip{display:block;font-size:.68rem;margin-top:2px}
+.dateday.past .dayjob.truckchip{opacity:.55}
+.dispatch-job{border-left-width:6px!important;border-left-style:solid!important}
+.dispatch-job .truckchip{font-size:.75rem;justify-self:start}
+.dispatch-job.truck-unassigned{background:#fff5f5}
+.trucklegend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;font-size:.8rem;color:#45596a}
+.trucklegend span{display:inline-flex;align-items:center;gap:5px}
+.trucklegend i{display:inline-block;width:14px;height:14px;border-radius:3px}
+.truckrow{display:flex;align-items:center;gap:10px}
+.truckcolor input{width:38px;height:30px;padding:0;border:1px solid #d5dee5;border-radius:6px;cursor:pointer;background:none}
+.unassignedbox{margin:6px 0 12px;padding:12px 14px;border:1px solid #f3c27a;border-left:6px solid #dba931;border-radius:8px;background:#fff8ea}
+.unassignedbox.urgent{border-color:#f1a3a3;border-left-color:#dc2626;background:#fff1f1}
+.unassignedbox ul{margin:6px 0 0;padding-left:18px}
+.unassignedbox li{margin:3px 0}
+.urgenttag{margin-left:8px;padding:1px 7px;border-radius:999px;background:#dc2626;color:#fff;font-size:.72rem;font-weight:800}

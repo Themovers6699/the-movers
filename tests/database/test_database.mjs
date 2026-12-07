@@ -884,4 +884,47 @@ await test('Square app charge: crew leader starts it within the balance; Square-
  assert.ok((await db.query(`select locked_at from public.jobs where id=$1`,[posJob])).rows[0].locked_at);
  const c2=(await start(lead,5000)).rows[0].c;assert.equal(await rec(c2.id,'ORD-POS','PAY-OTHER',5000,0),'duplicate','one Square order pays one charge');
  assert.equal(await rec(uuid(1041),'ORD-X','PAY-X',100,0),'unknown')});
+
+// Truck colors + unassigned-truck alerts (owner request 2026-12-07)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207020000_truck_colors.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207020000_truck_colors.sql',import.meta.url),'utf8'));
+await test('Truck colors: every truck gets a distinct color (never red); new trucks too; office can change it',async()=>{
+ const colors=async()=>(await db.query(`select name,color from public.trucks where company_id=$1 order by name`,[company])).rows;
+ const before=await colors();assert.ok(before.every(t=>/^#[0-9a-f]{6}$/.test(t.color)),'existing trucks colored');
+ for(let i=0;i<14;i++)await asUser(owner,'insert into public.trucks(company_id,name) values($1,$2)',[company,'Color Truck '+String(i).padStart(2,'0')]);
+ const all=await colors();assert.ok(all.every(t=>/^#[0-9a-f]{6}$/.test(t.color)),'all valid, even past the palette');
+ const firstTwelve=all.slice(0,12).map(t=>t.color);assert.ok(new Set(all.map(t=>t.color)).size>=12,'distinct colors');
+ assert.ok(!all.some(t=>['#ff0000','#dc2626','#b91c1c'].includes(t.color)),'red is kept for "no truck yet"');
+ const t=all.find(x=>x.name==='Color Truck 00');await asUser(owner,`update public.trucks set color='#ABCDEF' where company_id=$1 and name=$2`,[company,'Color Truck 00']);
+ assert.equal((await db.query(`select color from public.trucks where company_id=$1 and name='Color Truck 00'`,[company])).rows[0].color,'#abcdef','office picks a color');
+ await assert.rejects(asUser(owner,`update public.trucks set color='red' where company_id=$1 and name=$2`,[company,'Color Truck 00']),/trucks_color_hex/);
+ assert.ok(t&&firstTwelve.length)});
+await test('Unassigned trucks: booked jobs needing a truck without one are counted for the office; under 24 hours counts as urgent',async()=>{
+ const b=async()=>(await asUser(owner,'select public.nav_badges($1) b',[company])).rows[0].b;const base=await b();
+ const soon=uuid(1050),later=uuid(1051),noTruck=uuid(1052);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,truck_needed) VALUES
+  ('${soon}','${company}','${customer}','Soon','${new Date(Date.now()+6*3600e3).toISOString().slice(0,10)}',NULL,'1 A','2 B','residential','booked',2,'hourly',12000,14500,true),
+  ('${later}','${company}','${customer}','Later','2030-06-01','09:00','1 A','2 B','residential','booked',2,'hourly',12000,14500,true),
+  ('${noTruck}','${company}','${customer}','Labor only','2030-06-02','09:00','1 A','2 B','residential','booked',2,'hourly',12000,14500,false)`);
+ let n=await b();assert.equal(n.unassigned-base.unassigned,2,'labor-only jobs need no truck');assert.ok(n.unassigned_urgent-base.unassigned_urgent>=0);
+ assert.equal((await db.query(`select urgent from app_private.unassigned_trucks($1) where job_id=$2`,[company,later])).rows[0].urgent,false);
+ const tr=(await db.query(`select id from public.trucks where company_id=$1 limit 1`,[company])).rows[0].id;
+ await db.exec(`UPDATE public.jobs SET truck_id='${tr}' WHERE id IN ('${soon}','${later}')`);n=await b();assert.equal(n.unassigned,base.unassigned,'assigning a truck clears it');
+ assert.equal((await asUser(lead,'select public.nav_badges($1) b',[company])).rows[0].b,null)});
+
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207030000_truck_alerts.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207030000_truck_alerts.sql',import.meta.url),'utf8'));
+await test('Truck alert emails: only with the switch on, only jobs under 24 hours without a truck, once per job and date',async()=>{
+ const urgent=uuid(1060),later=uuid(1061);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,truck_needed) VALUES
+  ('${urgent}','${company}','${customer}','Alert Me',app_private.company_today('${company}'),'23:59','1 A','2 B','residential','booked',2,'hourly',12000,14500,true),
+  ('${later}','${company}','${customer}','Not Yet','2031-01-01','09:00','1 A','2 B','residential','booked',2,'hourly',12000,14500,true)`);
+ const due=async()=>(await db.query('select job_id from public.due_truck_alerts(50)')).rows.map(r=>r.job_id);
+ assert.ok(!(await due()).includes(urgent),'switch off: nothing');
+ await db.exec(`UPDATE public.company_settings SET auto_truck_alerts=true WHERE company_id='${company}'`);
+ const d=await due();assert.ok(d.includes(urgent),'under 24 hours');assert.ok(!d.includes(later),'not yet');
+ await db.exec(`INSERT INTO public.truck_alerts(company_id,job_id,move_date) VALUES('${company}','${urgent}',app_private.company_today('${company}'))`);
+ assert.ok(!(await due()).includes(urgent),'alerted once');
+ await assert.rejects(asUser(owner,'select * from public.due_truck_alerts(5)',[]),/permission denied/,'server only');
+ await db.exec(`UPDATE public.company_settings SET auto_truck_alerts=false WHERE company_id='${company}'`)});
 console.log(checks.length+' database checks passed');await db.close();

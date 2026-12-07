@@ -28,7 +28,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
  const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
 globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
- rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
+ rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='due_truck_alerts')return {data:s.truckAlerts??[],error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
  if(String(url).startsWith('https://api.twilio.com/')){s.twilio.push({url:String(url),form:new URLSearchParams(String(opts.body)),auth:opts.headers.Authorization});
   return new Response(JSON.stringify(s.twilioFail?{code:21610,message:'unsubscribed'}:{sid:'SM'+'e'.repeat(32),status:'queued'}),{status:s.twilioFail?400:201})}
@@ -185,3 +185,16 @@ test('Office reply: sent as plain text, logged with who sent it and the customer
  const log=rows('customer_texts')[0];assert.deepEqual([log.kind,log.reason,log.job_id,log.customer_id,log.sent_by,log.eta_minutes],['office','office',jobId,'cust','office-user',undefined]);
  s.target={...s.target,customer:null,job:null};await replyTo('Hello');assert.equal(rows('customer_texts')[1].job_id,null,'a number with no job is fine');
  s.otw=Array.from({length:40},()=>({id:'x'}));const lim=await replyTo('Again');assert.equal(lim.status,429)});
+
+// ---- Office alert: booked jobs without a truck, under 24 hours away (owner request 2026-12-07)
+test('Truck alert: one email to the office listing the jobs; remembered so each job alerts once; has its own switch',async()=>{
+ s.truckAlerts=[{company_id:co,job_id:'j1',customer_name:'Daddy Shark',move_date:'2026-12-08',arrival_time:'08:00:00',arrival_window_end:'09:00:00'},{company_id:co,job_id:'j2',customer_name:'Iris Faulk',move_date:'2026-12-08',arrival_time:null,arrival_window_end:null}];
+ const auto=()=>fn.handler(new Request('https://example.supabase.co/functions/v1/movers-customer-email',{method:'POST',headers:{'Content-Type':'application/json','x-movers-cron':'cron-secret'},body:JSON.stringify({mode:'scheduled',site:SITE+'/'})}));
+ assert.deepEqual(await (await auto()).json(),{ok:true,sent:1,failed:0});
+ const m=s.sends.at(-1).body;assert.equal(m.subject,'Truck needed: 2 jobs start within 24 hours');assert.deepEqual(m.to,['move@themoverz.com']);
+ for(const t of ['no truck yet','Daddy Shark · Tue, Dec 8 · arrival 8-9AM','Iris Faulk · Tue, Dec 8 · arrival not set','Open The Movers app to assign a truck',SITE+'/'])assert.ok(m.html.includes(t),t);
+ assert.deepEqual(rows('truck_alerts')[0].map(r=>[r.job_id,r.move_date]),[['j1','2026-12-08'],['j2','2026-12-08']],'remembered: no repeat');
+ assert.equal(fn.buildTruckAlert([s.truckAlerts[0]],SITE+'/').subject,'Truck needed: 1 job starts within 24 hours');
+ s.resendOk=false;s.inserted={};assert.deepEqual(await (await auto()).json(),{ok:true,sent:0,failed:1});assert.equal(rows('truck_alerts').length,0,'not remembered when the email failed (tries again)');
+ s.resendOk=true;s.truckAlerts=[];const r=await call({mode:'schedule',which:'truck_alert',enabled:true});assert.equal(r.status,200);
+ assert.equal(s.rpcs.find(x=>x[0]==='configure_email_schedule'&&x[1].which==='truck_alert')[1].enabled,true)});

@@ -2,8 +2,11 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 
-type Which='review'|'premove'|'premove_text';
+type Which='review'|'premove'|'premove_text'|'truck_alert';
 const COPY:Record<Which,{title:string;label:string;on:string;off:string;body:React.ReactNode}>={
+ truck_alert:{title:'Truck alert to the office',label:'Email the office about jobs without a truck',
+  on:'On. The office gets an email when a booked job still has no truck less than 24 hours before arrival.',off:'Off. Jobs without a truck still show on the Jobs page and the Jobs menu badge.',
+  body:<>Email the office (<b>move@themoverz.com</b>) when a booked job that needs a truck <b>still has none less than 24 hours before its arrival time</b>. Checked every 15 minutes; one email lists every such job, and each job is emailed once per move date.</>},
  premove_text:{title:'Day-before reminder text',label:'Automatic day-before texts',
   on:'On. Customers who agreed to texts get the reminder text the day before their move, from 10 AM.',off:'Off. You can still send it by hand from a booked job.',
   body:<>Text booked customers the day before their move (from 10 AM): their arrival window and the key checklist points, in at most <b>2 text segments</b>. Only customers who <b>agreed to texts</b> get it (ticked on the job, or on the Written Proposal page), and never anyone who replied STOP.</>},
@@ -17,11 +20,11 @@ const COPY:Record<Which,{title:string;label:string;on:string;off:string;body:Rea
 
 /** Settings: the automatic customer emails (day-before reminder, thank-you & review). */
 export default function ReviewSettings({companyId}:{companyId:string}){
- return <><AutoEmail companyId={companyId} which="premove"/><AutoEmail companyId={companyId} which="premove_text"/><AutoEmail companyId={companyId} which="review"/></>;
+ return <><AutoEmail companyId={companyId} which="truck_alert"/><AutoEmail companyId={companyId} which="premove"/><AutoEmail companyId={companyId} which="premove_text"/><AutoEmail companyId={companyId} which="review"/></>;
 }
 
 function AutoEmail({companyId,which}:{companyId:string;which:Which}){
- const col=which==='review'?'auto_review_emails':which==='premove_text'?'auto_premove_texts':'auto_premove_emails',c=COPY[which];
+ const col=which==='review'?'auto_review_emails':which==='premove_text'?'auto_premove_texts':which==='truck_alert'?'auto_truck_alerts':'auto_premove_emails',c=COPY[which];
  const [on,setOn]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{supabase.from('company_settings').select(col).eq('company_id',companyId).single().then(r=>{if(r.error)setError(errorText(r.error,'Could not load the setting.'));else setOn(!!(r.data as Record<string,unknown>)[col])})},[companyId,col]);
  async function set(next:boolean){if(busy||next===on)return;setBusy(true);setError('');setMessage('');

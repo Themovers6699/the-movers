@@ -911,4 +911,20 @@ await test('Unassigned trucks: booked jobs needing a truck without one are count
  const tr=(await db.query(`select id from public.trucks where company_id=$1 limit 1`,[company])).rows[0].id;
  await db.exec(`UPDATE public.jobs SET truck_id='${tr}' WHERE id IN ('${soon}','${later}')`);n=await b();assert.equal(n.unassigned,base.unassigned,'assigning a truck clears it');
  assert.equal((await asUser(lead,'select public.nav_badges($1) b',[company])).rows[0].b,null)});
+
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207030000_truck_alerts.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207030000_truck_alerts.sql',import.meta.url),'utf8'));
+await test('Truck alert emails: only with the switch on, only jobs under 24 hours without a truck, once per job and date',async()=>{
+ const urgent=uuid(1060),later=uuid(1061);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,truck_needed) VALUES
+  ('${urgent}','${company}','${customer}','Alert Me',app_private.company_today('${company}'),'23:59','1 A','2 B','residential','booked',2,'hourly',12000,14500,true),
+  ('${later}','${company}','${customer}','Not Yet','2031-01-01','09:00','1 A','2 B','residential','booked',2,'hourly',12000,14500,true)`);
+ const due=async()=>(await db.query('select job_id from public.due_truck_alerts(50)')).rows.map(r=>r.job_id);
+ assert.ok(!(await due()).includes(urgent),'switch off: nothing');
+ await db.exec(`UPDATE public.company_settings SET auto_truck_alerts=true WHERE company_id='${company}'`);
+ const d=await due();assert.ok(d.includes(urgent),'under 24 hours');assert.ok(!d.includes(later),'not yet');
+ await db.exec(`INSERT INTO public.truck_alerts(company_id,job_id,move_date) VALUES('${company}','${urgent}',app_private.company_today('${company}'))`);
+ assert.ok(!(await due()).includes(urgent),'alerted once');
+ await assert.rejects(asUser(owner,'select * from public.due_truck_alerts(5)',[]),/permission denied/,'server only');
+ await db.exec(`UPDATE public.company_settings SET auto_truck_alerts=false WHERE company_id='${company}'`)});
 console.log(checks.length+' database checks passed');await db.close();

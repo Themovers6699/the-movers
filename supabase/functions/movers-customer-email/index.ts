@@ -338,6 +338,20 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
 }
 
 /** Email of the signed work order (latest saved PDF) to the customer. */
+type TruckAlert={company_id:string;job_id:string;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null};
+/** Office email: booked jobs with no truck yet, less than 24 hours before arrival. */
+export function buildTruckAlert(rows:TruckAlert[],site:string){
+ const n=rows.length,line=(r:TruckAlert)=>`${r.customer_name} · ${new Date(r.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})} · arrival ${shortWindow(r.arrival_time,r.arrival_window_end)||'not set'}`;
+ const subject=`Truck needed: ${n} job${n===1?'':'s'} start${n===1?'s':''} within 24 hours`;
+ const html=page(`<img src="${esc(site)}brand/logo-email.png" alt="The Movers" width="130" style="display:block;width:130px;height:auto;border:0;margin:0 0 20px 0;">
+${P(`<b style="color:#b91c1c;">${n===1?'This booked job has':'These booked jobs have'} no truck yet</b> and ${n===1?'starts':'start'} in less than 24 hours:`)}
+<ul style="margin:0 0 18px 0;padding-left:22px;font-size:15px;line-height:1.6;">${rows.map(r=>`<li>${esc(line(r))}</li>`).join('')}</ul>
+${button(site,'Open The Movers app to assign a truck','#1a3041','#ffffff')}
+${P('Assign a truck on each job (Jobs page). You get this email once per job and move date.','font-size:13px;color:#666666;')}`);
+ const text=[subject,'',...rows.map(r=>'- '+line(r)),'','Assign a truck on each job in The Movers app: '+site].join('\n');
+ return {subject,html,text};
+}
+
 export function buildWorkOrderEmail(firstName:string,moveDate:string,site:string){
  const subject=`Your signed work order – The Movers (move ${mdy(moveDate)})`;
  // Its own banner (owner's picture 2026-12-06: "Your move is complete. Thank you for moving with us."), not the proposal's.
@@ -397,6 +411,12 @@ export async function handler(req:Request){
    for(const d of (soon.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_day_before',null,site,'reminder')).status);
    if(twilio())for(const d of (texts.data??[]) as {company_id:string;job_id:string}[])results.push((await sendText(admin,d.company_id,d.job_id,'auto_day_before',null)).status);
    for(const d of (due.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_24h',null,site)).status);
+   // Office alert: booked jobs with no truck, less than 24 hours away (owner request 2026-12-07). One email per run.
+   const alerts=await admin.rpc('due_truck_alerts',{max_rows:50});
+   const rows=(alerts.error?[]:alerts.data??[]) as TruckAlert[];
+   if(rows.length){const mail=buildTruckAlert(rows,site);
+    const sent=await resend(resendKey,{from:env('CUSTOMER_EMAIL_FROM')||'The Movers <move@themoverz.com>',to:[office()],subject:mail.subject,html:mail.html,text:mail.text}).catch(()=>null);
+    if(sent?.ok){await admin.from('truck_alerts').insert(rows.map(r=>({company_id:r.company_id,job_id:r.job_id,move_date:r.move_date})));results.push(200)}else results.push(502)}
    return reply({ok:true,sent:results.filter(s=>s===200).length,failed:results.filter(s=>s!==200).length});
   }
 
@@ -457,7 +477,7 @@ export async function handler(req:Request){
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 
   if(data.mode==='schedule'){
-   const which=['premove','premove_text'].includes(data.which)?data.which:'review';
+   const which=['premove','premove_text','truck_alert'].includes(data.which)?data.which:'review';
    if(which==='premove_text'&&data.enabled===true&&!twilio())return reply({error:'Texting is not set up on this app yet (Twilio settings are missing in Edge Function Secrets).'},503);
    const r=await admin.rpc('configure_email_schedule',{target_company:data.company_id,which,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
    if(r.error)return reply({error:'Could not change the automatic emails setting.'},500);

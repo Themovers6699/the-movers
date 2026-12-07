@@ -826,4 +826,35 @@ await test('Messages: replies from customers are kept and counted unread until t
  await db.query(`select public.record_sms_test_reply($1,$2,$3,$4,'STOP')`,[company,'SM'+'a3'.repeat(16),ph,'STOP']);
  const s=(await asUser(owner,'select public.open_message_thread($1,$2) t',[company,ph])).rows[0].t;assert.deepEqual([s.stopped,s.can_reply],[true,false],'never reply after STOP');
  await assert.rejects(asUser(owner,'select public.open_message_thread($1,$2)',[company,'555']),/Invalid phone/)});
+
+// Square card payments (owner request 2026-12-06)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207000000_square_payments.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207000000_square_payments.sql',import.meta.url),'utf8'));
+await test('Square: deposits add to deposit paid; balance payments after the move are recorded once with the card fee and lock the job',async()=>{
+ const sqJob=uuid(1030);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents)
+  VALUES('${sqJob}','${company}','${customer}','Square Deposit','2027-04-01','1 A','2 B','residential','booked',2,'hourly',12000,14500,5000)`);
+ const info=async j=>(await db.query('select public.square_job_info($1,$2) i',[company,j])).rows[0].i;
+ assert.equal((await info(sqJob)).deposit_due_cents,5000);
+ await assert.rejects(asUser(owner,'select public.record_square_payment($1,$2,$3)',['ORD-X','PAY-X',100]),/permission denied/,'server only');
+ await assert.rejects(asUser(owner,'select public.square_job_info($1,$2)',[company,sqJob]),/permission denied/);
+ await db.exec(`INSERT INTO public.square_pay_links(company_id,job_id,kind,amount_cents,status,order_id,created_by) VALUES('${company}','${sqJob}','deposit',5000,'open','ORD-DEP','${owner}')`);
+ const rec=async(o,p,a)=>(await db.query('select public.record_square_payment($1,$2,$3,$4) r',[o,p,a,'https://squareup.com/receipt/preview/x'])).rows[0].r;
+ assert.equal(await rec('ORD-DEP','PAY-DEP',5000),'deposit');assert.equal(await rec('ORD-DEP','PAY-DEP',5000),'duplicate','Square resends: recorded once');
+ assert.equal(Number((await db.query(`select deposit_paid_cents d from public.jobs where id=$1`,[sqJob])).rows[0].d),5000);
+ assert.equal((await info(sqJob)).deposit_due_cents,0,'nothing more due');
+ assert.equal(await rec('ORD-NOPE','PAY-NOPE',100),'unknown');
+ await db.exec(`INSERT INTO public.square_pay_links(company_id,job_id,kind,amount_cents,status,order_id,created_by) VALUES('${company}','${sqJob}','custom',2500,'open','ORD-PRE','${owner}')`);
+ assert.equal(await rec('ORD-PRE','PAY-PRE',2500),'deposit','paid before the move: counts as prepaid');
+ assert.equal(Number((await db.query(`select deposit_paid_cents d from public.jobs where id=$1`,[sqJob])).rows[0].d),7500);
+ await db.exec(`UPDATE public.jobs SET locked_at=NULL WHERE id='${pB}'`);
+ await db.exec(`INSERT INTO public.square_pay_links(company_id,job_id,kind,amount_cents,card_fee_cents,status,order_id,created_by) VALUES('${company}','${pB}','balance',10000,300,'open','ORD-BAL','${owner}')`);
+ assert.equal(await rec('ORD-BAL','PAY-BAL',10300),'payment');
+ const p=(await db.query(`select method,amount_cents a,card_fee_cents f,status,reference,recorded_by from public.payment_records where reference='PAY-BAL'`)).rows[0];
+ assert.deepEqual([p.method,Number(p.a),Number(p.f),p.status,p.recorded_by],['square',10000,300,'confirmed',owner]);
+ assert.ok((await db.query(`select locked_at from public.jobs where id=$1`,[pB])).rows[0].locked_at,'job locked like a recorded payment');
+ const l=(await db.query(`select status,paid_cents,receipt_url from public.square_pay_links where order_id='ORD-BAL'`)).rows[0];assert.deepEqual([l.status,Number(l.paid_cents)],['paid',10300]);
+ assert.ok((await asUser(owner,'select count(*) n from public.square_pay_links',[])).rows[0].n>0,'office sees pay links');
+ assert.equal(Number((await asUser(lead,'select count(*) n from public.square_pay_links',[])).rows[0].n),0,'crew do not');
+ assert.equal((await db.query(`select public.square_proposal_job('bad') j`)).rows[0].j,null)});
 console.log(checks.length+' database checks passed');await db.close();

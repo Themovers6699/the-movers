@@ -10,6 +10,38 @@ export function Rich({text}:{text:string}){return <>{text.split(/\*\*(.+?)\*\*/g
 const when=(t:string)=>new Date(t).toLocaleString('en-US',{dateStyle:'long',timeStyle:'short'});
 const Phone=()=><a href="tel:+14692006699">469-200-6699</a>;
 
+const usd=(c:number)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+/** After agreeing: pay the deposit by card on Square's secure page (owner request 2026-12-06; no card fee on deposits).
+ *  Square sends the customer back here with &paid=1. */
+function DepositPay({token}:{token:string}){
+ const paid=new URLSearchParams(location.search).get('paid')==='1';
+ const [info,setInfo]=useState<{enabled:boolean;due_cents:number}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{supabase.functions.invoke('movers-square',{body:{mode:'deposit_info',token}}).then(r=>{if(!r.error&&r.data)setInfo(r.data)})},[token]);
+ if(paid)return <p className="agreed">✓ Thank you! Your deposit payment was received. Square is emailing you a receipt.</p>;
+ if(!info?.enabled)return null;
+ async function pay(){setBusy(true);setError('');
+  try{const r=await supabase.functions.invoke('movers-square',{body:{mode:'deposit_pay',token}});
+   if(r.error){let m='The payment page could not be opened. Please call us at 469-200-6699.';try{const b=await r.error.context.json();m=b.error??m}catch{/* keep generic */}throw Error(m)}
+   window.location.assign((r.data as {url:string}).url)}
+  catch(e){setError(errorText(e,'The payment page could not be opened. Please call us at 469-200-6699.'));setBusy(false)}}
+ return <div className="depositpay">
+  <p><b>Secure your move date:</b> pay your <b>{usd(info.due_cents)}</b> deposit by card now.</p>
+  <button type="button" className="primary" disabled={busy} onClick={pay}>{busy?'Opening secure payment…':`Pay ${usd(info.due_cents)} deposit`}</button>
+  <p className="muted">You will pay on Square's secure page. We never see your card number.</p>
+  {error&&<p className="error" role="alert">{error}</p>}
+ </div>;
+}
+
+/** Where Square sends customers after paying an office pay link (?paid=1). No login, nothing private shown. */
+export function PaidPage(){
+ return <div className="proposalpage"><div className="proposalcard">
+  <section className="agreebox top"><h2 className="agreetitle">Thank you for your payment!</h2>
+   <p className="agreed">✓ Your payment to The Movers was received. Square is emailing you a receipt.</p>
+   <p>Questions? Call us at <Phone/>.</p></section>
+  <footer className="proposalfoot"><img src="/brand/logo-email.png" alt="The Movers"/><div><b>The Movers</b><br/>Our Faith Can Move Mountains<br/>{COMPANY.street}, {COMPANY.city}<br/><Phone/> · <a href="https://www.themoverz.com">www.themoverz.com</a></div></footer>
+ </div></div>;
+}
+
 /** Public page the customer opens from the Written Proposal email (?agree=<code>). No login. */
 export default function ProposalPage({token}:{token:string}){
  const [p,setP]=useState<Proposal|null>(null),[error,setError]=useState(''),[name,setName]=useState(''),[checked,setChecked]=useState(false),[texts,setTexts]=useState(false),[busy,setBusy]=useState(false),[formError,setFormError]=useState('');
@@ -25,7 +57,7 @@ export default function ProposalPage({token}:{token:string}){
    {/* The yellow agreement box is the very first thing customers see (owner, 2026-12-03); picture and proposal follow. */}
    <section className="agreebox top">
     <h2 className="agreetitle">Confirm your move with The Movers</h2>
-    {p.agreed_at?<p className="agreed">✓ Thank you, <b>{p.agreed_name}</b>. You agreed to these terms on {when(p.agreed_at)}. We look forward to your move!</p>
+    {p.agreed_at?<><p className="agreed">✓ Thank you, <b>{p.agreed_name}</b>. You agreed to these terms on {when(p.agreed_at)}. We look forward to your move!</p>{p.job_status==='booked'&&p.newest&&<DepositPay token={token}/>}</>
     :!p.newest?<p className="warning">This proposal was replaced by a newer one. Please open the link in your <b>latest</b> email from The Movers.</p>
     :p.job_status!=='booked'?<p className="warning">This move can no longer be confirmed online. Please call us at <Phone/>.</p>
     :<form onSubmit={agree}>

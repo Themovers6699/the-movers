@@ -519,3 +519,8 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 /* Text messages: its own job panel above Change history (owner request 2026-12-06) */
 .panel.jobpanel.textpanel{margin:14px 0;padding:18px 22px}
 .panel.textpanel h2{margin:0 0 8px}
+
+/* Crew: charge the card in the Square app (owner request 2026-12-06) */
+.squarecharge{margin:6px 0 10px;padding:12px;border:1px solid #d5dee5;border-radius:10px;background:#f7f9fb}
+.squarecharge .bigbtn{margin-top:0}
+.squarecharge p{margin:6px 0 0}

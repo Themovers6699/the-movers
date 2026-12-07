@@ -7,15 +7,16 @@ globalThis.Deno={env:{get:n=>env[n]},serve:()=>{}};
 const co='00000000-0000-4000-8000-000000000001',jobId='00000000-0000-4000-8000-000000000002',SITE='https://the-movers-login-dev.vercel.app',TOKEN='T'.repeat(43);
 let s;
 const baseInfo=()=>({company_id:co,job_id:jobId,status:'booked',move_date:'2027-01-05',invoice:'ABCD1234',deposit_due_cents:5000,bill:{balance_cents:41250},customer:{name:'Iris Faulk',first_name:'Iris',email:'iris@example.test',phone:'+14695550101'}});
-beforeEach(()=>{s={role:'owner',active:true,info:baseInfo(),proposal:true,links:[],inserted:[],updates:[],rpcs:[],square:[],squareFail:false,emails:[],logged:[],openLinks:[],link:null,rpcError:false}});
+beforeEach(()=>{s={role:'owner',active:true,info:baseInfo(),proposal:true,links:[],inserted:[],updates:[],rpcs:[],square:[],squareFail:false,emails:[],logged:[],openLinks:[],link:null,rpcError:false,rpcResult:null,order:null}});
 const builder=table=>{const st={op:'select',row:null,f:{}};const b={select(){return b},eq(k,v){st.f[k]=v;return b},
  insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},
  single:async()=>{if(st.op==='insert'){if(table==='square_pay_links'){s.inserted.push(st.row);return {data:{id:'00000000-0000-4000-8000-0000000000aa'},error:null}}s.logged.push(st.row);return {data:null,error:null}}
   if(table==='company_members')return {data:{role:s.role,active:s.active},error:null};if(table==='square_pay_links')return s.link?{data:s.link,error:null}:{data:null,error:{message:'none'}};return {data:null,error:null}},
  then(res,rej){let out;if(st.op==='update'){s.updates.push({table,row:st.row,f:st.f});out={error:null}}else if(st.op==='insert'){s.logged.push({table,...st.row});out={error:null}}else out={data:table==='square_pay_links'?s.openLinks:[],error:null};return Promise.resolve(out).then(res,rej)}};return b};
 globalThis.__sq=()=>({auth:{getUser:async()=>({data:{user:{id:'office-user'}},error:null})},from:builder,
- rpc:async(name,args)=>{s.rpcs.push([name,args]);if(s.rpcError)return {data:null,error:{message:'db down'}};if(name==='square_proposal_job')return {data:s.proposal?s.info:null,error:null};if(name==='square_job_info')return {data:s.info,error:null};if(name==='record_square_payment')return {data:'payment',error:null};return {data:null,error:{message:'unexpected'}}}});
+ rpc:async(name,args)=>{s.rpcs.push([name,args]);if(s.rpcError)return {data:null,error:{message:'db down'}};if(s.rpcResult?.[name])return s.rpcResult[name];if(name==='square_proposal_job')return {data:s.proposal?s.info:null,error:null};if(name==='square_job_info')return {data:s.info,error:null};if(name==='record_square_payment')return {data:'payment',error:null};return {data:null,error:{message:'unexpected'}}}});
 globalThis.fetch=async(url,opts)=>{const u=String(url);
+ if(u.includes('/v2/orders/')){s.square.push({url:u,headers:opts?.headers});return new Response(JSON.stringify(s.order??{errors:[{code:'NOT_FOUND'}]}),{status:s.order?200:404})}
  if(u.includes('squareup')){s.square.push({url:u,body:JSON.parse(opts.body),headers:opts.headers});return new Response(JSON.stringify(s.squareFail?{errors:[{detail:'Location not active'}]}:{payment_link:{id:'PL1',url:'https://square.link/u/abc',order_id:'ORDER1'}}),{status:s.squareFail?400:200})}
  s.emails.push(JSON.parse(opts.body));return new Response('{"id":"em1"}')};
 const load=async name=>{let src=await readFile(new URL(`../../supabase/functions/${name}/index.ts`,import.meta.url),'utf8');
@@ -76,3 +77,34 @@ test('Webhook: only messages signed by Square count; completed payments are reco
  assert.equal((await post(JSON.stringify({type:'refund.created',data:{}}))).status,200);assert.equal(s.rpcs.length,1,'other events ignored');
  s.rpcError=true;assert.equal((await post(event())).status,503,'database trouble: Square retries');
  delete env.SQUARE_WEBHOOK_SIGNATURE_KEY;assert.equal((await post(event(),'x')).status,503);env.SQUARE_WEBHOOK_SIGNATURE_KEY='whsec-test-only'});
+
+// ---- Crew charge in the Square app (step 2)
+const live=()=>Object.assign(env,{SQUARE_ENVIRONMENT:'production',SQUARE_APPLICATION_ID:'sq0idp-test-only'});
+const order=(o={})=>({order:{id:'ORD9',location_id:'LOC123',state:'COMPLETED',tenders:[{id:'TND1',payment_id:'PAY9',type:'CARD',amount_money:{amount:10800,currency:'USD'},tip_money:{amount:500}}],...o}});
+test('Crew charge start: live app only; the database decides who and how much; the phone gets what the Square app needs',async()=>{
+ env.SQUARE_ENVIRONMENT='sandbox';env.SQUARE_APPLICATION_ID='sq0idp-test-only';
+ let r=await office({mode:'pos_start',amount_cents:10000,card_fee_cents:300});assert.equal(r.status,503);assert.match((await r.json()).error,/only works on the live app/);
+ live();s.rpcResult={start_pos_charge:{data:{id:'00000000-0000-4000-8000-0000000000cc',token:'a'.repeat(64),total_cents:10300,invoice:'ABCD1234'},error:null}};
+ r=await office({mode:'pos_start',amount_cents:10000,card_fee_cents:300,tip_cents:0});assert.equal(r.status,200);const out=await r.json();
+ assert.deepEqual(out,{ok:true,charge_id:'00000000-0000-4000-8000-0000000000cc',state:'00000000-0000-4000-8000-0000000000cc.'+'a'.repeat(64),total_cents:10300,app_id:'sq0idp-test-only',callback_url:SITE+'/square-return/',note:'MV-00000000-0000-4000-8000-0000000000cc Job ABCD1234'});
+ assert.deepEqual(s.rpcs.at(-1),['start_pos_charge',{target_company:co,target_job:jobId,amount_cents:10000,card_fee_cents:300,tip_cents:0}]);
+ s.rpcResult={start_pos_charge:{data:null,error:{message:'Only the crew leader or the office can charge the card'}}};r=await office({mode:'pos_start',amount_cents:10000});
+ assert.equal(r.status,400);assert.match((await r.json()).error,/crew leader or the office/);
+ delete env.SQUARE_APPLICATION_ID;assert.equal((await office({mode:'pos_start',amount_cents:1})).status,503);env.SQUARE_ENVIRONMENT='sandbox'});
+test('Crew charge finish: needs the one-time code; Square must confirm a completed order at our location; tip kept separate; recorded once',async()=>{
+ live();const id='00000000-0000-4000-8000-0000000000cc',fin=b=>call({mode:'pos_finish',charge_id:id,token:'a'.repeat(64),...b});
+ s.rpcResult={pos_charge_check:{data:null,error:null}};assert.equal((await fin({order_id:'ORD9ABCDEF'})).status,400,'wrong code');
+ s.rpcResult={pos_charge_check:{data:{status:'started',amount_cents:10000,card_fee_cents:300,tip_cents:0},error:null},record_pos_payment:{data:'payment',error:null}};
+ assert.deepEqual(await (await fin({})).json(),{ok:true,result:'pending'},'offline payment: Square notice records it later');
+ s.order=order();let r=await fin({order_id:'ORD9ABCDEF'});assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,result:'payment',paid_cents:10800});
+ assert.match(s.square.at(-1).url,/https:\/\/connect\.squareup\.com\/v2\/orders\/ORD9ABCDEF$/,'asks the live Square');
+ assert.deepEqual(s.rpcs.at(-1),['record_pos_payment',{p_charge:id,p_order_id:'ORD9ABCDEF',p_payment_id:'PAY9',p_paid_cents:10300,p_square_tip_cents:500}]);
+ s.order=order({location_id:'OTHER'});assert.match((await (await fin({order_id:'ORD9ABCDEF'})).json()).error,/different Square location/);
+ s.order=order({state:'OPEN'});assert.match((await (await fin({order_id:'ORD9ABCDEF'})).json()).error,/not complete/);
+ s.rpcResult.pos_charge_check.data.status='paid';assert.equal((await (await fin({order_id:'ORD9ABCDEF'})).json()).result,'duplicate');env.SQUARE_ENVIRONMENT='sandbox'});
+test('Webhook: a crew charge (note MV-<charge>) is recorded from Square\'s notice if the phone never came back',async()=>{
+ s.rpcResult={record_square_payment:{data:'unknown',error:null},record_pos_payment:{data:'payment',error:null}};
+ const body=JSON.stringify({type:'payment.updated',data:{object:{payment:{id:'PAY9',status:'COMPLETED',order_id:'ORD9',note:'MV-00000000-0000-4000-8000-0000000000cc Job ABCD1234',amount_money:{amount:10300,currency:'USD'},tip_money:{amount:500,currency:'USD'},total_money:{amount:10800,currency:'USD'}}}}});
+ assert.equal((await post(body)).status,200);
+ assert.deepEqual(s.rpcs.at(-1),['record_pos_payment',{p_charge:'00000000-0000-4000-8000-0000000000cc',p_order_id:'ORD9',p_payment_id:'PAY9',p_paid_cents:10300,p_square_tip_cents:500}]);
+ const n=s.rpcs.length;await post(event());assert.equal(s.rpcs.length,n+1,'pay-link payments do not touch crew charges')});

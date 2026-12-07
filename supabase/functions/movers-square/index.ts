@@ -6,6 +6,9 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 //  * {mode:'deposit_info'|'deposit_pay', token}  customer, from the Written Proposal page (no login; the proposal link code).
 //  * {mode:'office_link', company_id, job_id, kind:'deposit'|'balance'|'custom', amount_cents?}  owner / office admin.
 //  * {mode:'office_email', company_id, link_id}  owner / office admin: email the pay link to the customer.
+//  * {mode:'pos_start', company_id, job_id, amount_cents, card_fee_cents, tip_cents}  crew leader / office: start a charge
+//    in the Square Point of Sale app (live app only; needs SQUARE_APPLICATION_ID and the /square-return/ callback
+//    registered in Square). {mode:'pos_finish', charge_id, token, order_id}  the phone back from the Square app.
 // Owner decision: 3% card fee on the balance only (never on deposits); a custom amount after the move counts as balance.
 // Secrets: SQUARE_ACCESS_TOKEN, SQUARE_LOCATION_ID, SQUARE_ENVIRONMENT ('sandbox' on the testing app, 'production' live).
 // Optional: SQUARE_VERSION. Email: RESEND_API_KEY, CUSTOMER_EMAIL_FROM, CUSTOMER_REPLY_TO.
@@ -66,6 +69,22 @@ async function payLink(admin:Admin,info:Info,kind:'deposit'|'balance'|'custom',a
  }catch{await admin.from('square_pay_links').update({status:'failed'}).eq('id',id);return {status:502,body:{error:'Could not reach Square. Try again.'}}}
 }
 
+/** Ask Square about an order paid in the Square app: it must be complete, at our location, in dollars. Returns what was
+ *  paid (without any tip added in the Square app) and the tip separately. */
+export async function confirmSquareOrder(orderId:string):Promise<{payment_id:string;paid_cents:number;tip_cents:number}|{status:number;error:string}>{
+ const sq=square();if(!sq)return {status:503,error:'Square is not set up.'};
+ try{
+  const r=await fetch(sq.base+'/v2/orders/'+encodeURIComponent(orderId),{signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+sq.token,'Square-Version':sq.version}});
+  const out=await r.json().catch(()=>({}));const o=out?.order;
+  if(!r.ok||!o)return {status:502,error:'Square could not confirm this payment yet. Check the job in a minute; do not charge again.'};
+  if(o.location_id!==sq.location)return {status:400,error:'This payment was taken at a different Square location. Tell the office.'};
+  const tenders=((o.tenders??[]) as {id:string;payment_id?:string;amount_money?:{amount:number;currency:string};tip_money?:{amount:number}}[]).filter(t=>t.amount_money?.currency==='USD');
+  const total=tenders.reduce((s,t)=>s+Number(t.amount_money?.amount??0),0),tip=tenders.reduce((s,t)=>s+Number(t.tip_money?.amount??0),0);
+  if(o.state!=='COMPLETED'||!tenders.length||total<=0)return {status:400,error:'Square says this payment is not complete. Check the Square app; do not record it twice.'};
+  return {payment_id:String(tenders[0].payment_id||tenders[0].id),paid_cents:total-tip,tip_cents:tip};
+ }catch{return {status:502,error:'Could not reach Square to confirm the payment. Check the job in a minute; do not charge again.'}}
+}
+
 /** Email a pay link to the customer (Resend), in the house style. */
 export function payEmail(first:string,kind:string,total:number,fee:number,moveDate:string,url:string,site:string){
  const what=kind==='deposit'?'your deposit':kind==='balance'?'the balance for your move':'your payment';
@@ -115,6 +134,22 @@ export async function handler(req:Request){
    return reply(p.body,p.status);
   }
 
+  // Crew card charge, back from the Square app (step 2). No login needed (the phone may come back in a different browser):
+  // the charge's one-time code proves which charge it is, and Square itself confirms the money.
+  if(data.mode==='pos_finish'){
+   if(!uuid(data.charge_id)||typeof data.token!=='string')return reply({error:'This payment could not be matched. Record it on the job by hand.'},400);
+   const ck=await admin.rpc('pos_charge_check',{p_charge:data.charge_id,p_token:data.token});
+   const charge=ck.data as {status:string;amount_cents:number;card_fee_cents:number;tip_cents:number;paid_cents:number|null}|null;
+   if(ck.error||!charge)return reply({error:'This payment could not be matched. Record it on the job by hand.'},400);
+   if(charge.status==='paid')return reply({ok:true,result:'duplicate',paid_cents:charge.paid_cents});
+   const orderId=typeof data.order_id==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(data.order_id)?data.order_id:'';
+   if(!orderId)return reply({ok:true,result:'pending'}); // e.g. an offline payment: Square's notice records it later
+   const v=await confirmSquareOrder(orderId);if('error' in v)return reply({error:v.error},v.status);
+   const r=await admin.rpc('record_pos_payment',{p_charge:data.charge_id,p_order_id:orderId,p_payment_id:v.payment_id,p_paid_cents:v.paid_cents,p_square_tip_cents:v.tip_cents});
+   if(r.error)return reply({error:'Square took the payment, but it could not be saved. Call the office; do not charge again.'},500);
+   return reply({ok:true,result:r.data,paid_cents:v.paid_cents+v.tip_cents});
+  }
+
   // Office.
   const auth=req.headers.get('authorization')??'';
   if(!auth.startsWith('Bearer '))return reply({error:'Sign in first'},401);
@@ -122,6 +157,18 @@ export async function handler(req:Request){
   const userClient=createClient(url,publicKey,{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
   const verified=await userClient.auth.getUser(auth.slice(7));
   if(verified.error||!verified.data.user)return reply({error:'Your login expired. Sign in again.'},401);
+  // Crew leader (or office) starts a card charge in the Square app. The database checks who may and how much.
+  if(data.mode==='pos_start'){
+   const sq=square(),appId=env('SQUARE_APPLICATION_ID');
+   if(!sq||!appId)return reply({error:'Charging in the Square app is not set up yet. Run the card in Square yourself, then record it below.'},503);
+   if(env('SQUARE_ENVIRONMENT')!=='production')return reply({error:'The Square app charge only works on the live app (Square has no test mode for it). Record the payment below.'},503);
+   if(!uuid(data.job_id))return reply({error:'Invalid job'},400);
+   const n=(x:unknown)=>Math.round(Number(x??0));
+   const r=await userClient.rpc('start_pos_charge',{target_company:data.company_id,target_job:data.job_id,amount_cents:n(data.amount_cents),card_fee_cents:n(data.card_fee_cents),tip_cents:n(data.tip_cents)});
+   if(r.error)return reply({error:r.error.message},400);
+   const c=r.data as {id:string;token:string;total_cents:number;invoice:string};
+   return reply({ok:true,charge_id:c.id,state:`${c.id}.${c.token}`,total_cents:c.total_cents,app_id:appId,callback_url:origin+'/square-return/',note:`MV-${c.id} Job ${c.invoice}`});
+  }
   const me=await admin.from('company_members').select('role,active').eq('company_id',data.company_id).eq('user_id',verified.data.user.id).single();
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 

@@ -857,4 +857,31 @@ await test('Square: deposits add to deposit paid; balance payments after the mov
  assert.ok((await asUser(owner,'select count(*) n from public.square_pay_links',[])).rows[0].n>0,'office sees pay links');
  assert.equal(Number((await asUser(lead,'select count(*) n from public.square_pay_links',[])).rows[0].n),0,'crew do not');
  assert.equal((await db.query(`select public.square_proposal_job('bad') j`)).rows[0].j,null)});
+
+// Square app charge by the crew (owner request 2026-12-06)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207010000_square_pos.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261207010000_square_pos.sql',import.meta.url),'utf8'));
+await test('Square app charge: crew leader starts it within the balance; Square-confirmed payments are recorded once with fee and tip and lock the job',async()=>{
+ const posJob=uuid(1040);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,flat_rate_cents)
+  VALUES('${posJob}','${company}','${customer}','Card Customer','2026-11-20','1 A','2 B','residential','completed',2,'flat',30000);
+  INSERT INTO public.job_assignments VALUES('${company}','${posJob}','${lead}','Leader'),('${company}','${posJob}','${crewMover}','Mo Mover');`);
+ const start=(u,a,f=0,t=0)=>asUser(u,'select public.start_pos_charge($1,$2,$3,$4,$5) c',[company,posJob,a,f,t]);
+ await assert.rejects(start(crewMover,10000),/crew leader or the office/,'movers cannot charge');
+ await assert.rejects(start(lead,30001),/more than the balance/);await assert.rejects(start(lead,10000,400),/3%/);
+ const c=(await start(lead,10000,300,0)).rows[0].c;assert.match(c.token,/^[a-f0-9]{64}$/);assert.equal(c.total_cents,10300);
+ await assert.rejects(asUser(lead,'select token_hash from public.square_pos_charges',[]),/permission denied/,'the code fingerprint stays hidden');
+ assert.equal(Number((await asUser(lead,'select count(*) n from public.square_pos_charges where job_id=$1',[posJob])).rows[0].n),1,'leader sees their charge');
+ assert.equal(Number((await asUser(crewMover,'select count(*) n from public.square_pos_charges',[])).rows[0].n),0);
+ assert.equal((await db.query('select public.pos_charge_check($1,$2) r',[c.id,'0'.repeat(64)])).rows[0].r,null,'wrong code');
+ assert.equal((await db.query('select public.pos_charge_check($1,$2) r',[c.id,c.token])).rows[0].r.amount_cents,10000);
+ await assert.rejects(asUser(lead,'select public.pos_charge_check($1,$2)',[c.id,c.token]),/permission denied/,'server only');
+ await assert.rejects(asUser(lead,'select public.record_pos_payment($1,$2,$3,$4,$5)',[c.id,'O','P',1,0]),/permission denied/);
+ const rec=(id,o,p,a,t)=>db.query('select public.record_pos_payment($1,$2,$3,$4,$5) r',[id,o,p,a,t]).then(r=>r.rows[0].r);
+ assert.equal(await rec(c.id,'ORD-POS','PAY-POS',10300,500),'payment');assert.equal(await rec(c.id,'ORD-POS','PAY-POS',10300,500),'duplicate','callback + notice: recorded once');
+ const p=(await db.query(`select method,amount_cents a,card_fee_cents f,tip_cents t,recorded_by,notes from public.payment_records where reference='PAY-POS'`)).rows[0];
+ assert.deepEqual([p.method,Number(p.a),Number(p.f),Number(p.t),p.recorded_by],['card',10000,300,500,lead],'$100 + $3 fee, $5 tip added in Square');
+ assert.ok((await db.query(`select locked_at from public.jobs where id=$1`,[posJob])).rows[0].locked_at);
+ const c2=(await start(lead,5000)).rows[0].c;assert.equal(await rec(c2.id,'ORD-POS','PAY-OTHER',5000,0),'duplicate','one Square order pays one charge');
+ assert.equal(await rec(uuid(1041),'ORD-X','PAY-X',100,0),'unknown')});
 console.log(checks.length+' database checks passed');await db.close();

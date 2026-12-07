@@ -24,8 +24,9 @@ export default function MoveDatePicker({companyId,value,onChange,excludeJobId,di
  const today=todayIso();
  return <div className="datepicker" ref={box}>
   <div className="pair"><button type="button" className="datefield" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={()=>{if(!open&&value)setYm([Number(value.slice(0,4)),Number(value.slice(5,7))-1]);setOpen(o=>!o)}}>📅 {label(value)}</button>
-   {/* keeps the browser's "required" check and lets people type a date */}
-   <input type="date" required aria-label="Move date (type it)" value={value} disabled={disabled} onChange={e=>onChange(e.target.value)} className="datetyped"/></div>
+   {/* The separate typed-date box was removed (owner 2026-12-07: one calendar, the one with the booked jobs). This
+       invisible field only keeps the browser's "please choose a date" check, pointing at the button. */}
+   <input type="text" required tabIndex={-1} aria-hidden="true" value={value} onChange={()=>{}} className="daterequired" onInvalid={e=>{e.preventDefault();if(!disabled)setOpen(true)}}/></div>
   {open&&<div className="datepop" role="dialog" aria-label="Choose the move date">
    <div className="datehead"><button type="button" className="secondary" aria-label="Previous month" onClick={()=>move(-1)}>‹</button><b>{MONTHS[m]} {y}</b><button type="button" className="secondary" aria-label="Next month" onClick={()=>move(1)}>›</button></div>
    <div className="dategrid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><span key={d} className="dow">{d}</span>)}

@@ -524,3 +524,11 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .squarecharge{margin:6px 0 10px;padding:12px;border:1px solid #d5dee5;border-radius:10px;background:#f7f9fb}
 .squarecharge .bigbtn{margin-top:0}
 .squarecharge p{margin:6px 0 0}
+
+/* Move date: only the booked-jobs calendar (owner 2026-12-07); invisible field keeps the required check */
+.datepicker .pair{position:relative}
+.daterequired{position:absolute;left:12px;bottom:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none}
+
+/* 'Back to jobs' as a gold button like 'Save job changes' (owner 2026-12-07) */
+.backlink{background:#efbf49;color:#173043;padding:10px 18px 10px 14px;border-radius:6px;margin:0 0 12px}
+.backlink:hover:not(:disabled){background:#e3b13a}

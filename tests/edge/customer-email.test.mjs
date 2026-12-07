@@ -86,8 +86,9 @@ test('Turning the automatic emails on is office-only and registers this function
 const reminder=()=>call({kind:'reminder',reason:'manual'});
 test('Day-before reminder: banner picture, move details, the checklist in the email AND as a PDF; booked jobs only',async()=>{
  s.lines=[{name:'Upright piano',quantity:1,total_cents:25000}];const r=await reminder();assert.equal(r.status,200);const m=s.sends[0].body;
- assert.equal(m.subject,'Your move is tomorrow! Getting ready checklist');assert.deepEqual(m.to,['iris@example.test']);
- for(const t of [SITE+'/brand/email-reminder-v2.png','Hi Iris,','is <b>tomorrow</b>','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>',
+ assert.equal(m.subject,'Your move is coming up! Getting ready checklist');assert.deepEqual(m.to,['iris@example.test']);
+ assert.ok(!/tomorrow/i.test(m.html+m.text+m.subject),'the date, never "tomorrow" (same-day jobs)');
+ for(const t of [SITE+'/brand/email-reminder-v2.png','Hi Iris,','is on <b>Monday, November 30</b>','See you soon!','<b>MOVE DATE &amp; ARRIVAL WINDOW- 11/30/2026 @ 2-3PM</b>','<b>PICK-UP LOCATION- 8440 GRAND CANYON DR PLANO, TX 75025</b>','<b>DROP-OFF LOCATION- 1210 W MCDERMOTT DR ALLEN, TX 75013</b>',
   'GETTING READY FOR YOUR MOVE','<b>Parking for our truck.</b>','<b>Children and pets.</b>','jewelry, cash, watches, guns, perfume and glass items','<b>Refrigerators.</b>','<b>Grills.</b>','customers are not allowed inside our moving trucks','also attached as a PDF','469-200-6699','7700 Windrose Ave #G300'])assert.ok(m.html.includes(t),t);
  assert.ok(!m.html.includes('$110')&&!m.html.includes('DEPOSIT')&&!m.html.includes('UPRIGHT PIANO'),'no prices in the reminder');
  assert.ok(!m.html.includes('?agree='),'no agreement link');
@@ -112,8 +113,8 @@ test('Work order email: nothing saved yet, or no customer email, gives a clear m
 const textNow=()=>call({channel:'text',kind:'reminder',reason:'manual'});
 test('Day-before text: the owner\'s wording, plain characters, never more than 2 Twilio segments',()=>{
  const t=fn.buildReminderText({move_date:'2026-12-03',arrival_time:'14:00:00',arrival_window_end:'15:00:00'});
- assert.equal(t,'The Movers: Your move is tomorrow, Thu 12/03, arrival 2-3PM. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out');
- assert.deepEqual(fn.smsSegments(t),{plain:true,chars:294,segments:2});
+ assert.equal(t,'The Movers: Your move is Thu 12/03, arrival 2-3PM. Please: clear parking for our truck; keep kids & pets safe; remove jewelry, cash, watches, guns, perfume & glass from dressers; empty fridge & grill grease tray. Checklist in your email. Questions? 469-200-6699. Reply STOP to opt out');
+ assert.deepEqual(fn.smsSegments(t),{plain:true,chars:284,segments:2});assert.ok(!/tomorrow/i.test(t),'no "tomorrow" (same-day jobs)');
  for(const [a,b] of [['11:30','12:30'],['10:30','11:30'],[null,null],['08:00',null]]){const x=fn.buildReminderText({move_date:'2026-12-30',arrival_time:a,arrival_window_end:b});const m=fn.smsSegments(x);assert.ok(m.plain&&m.segments<=2,`${a}-${b}: ${m.chars} chars`)}
  assert.match(fn.buildReminderText({move_date:'2026-12-30',arrival_time:null,arrival_window_end:null}),/arrival TBD\./);
  assert.deepEqual(fn.smsSegments('Café ’quote’'),{plain:false,chars:12,segments:1},'a curly quote would switch to Unicode');
@@ -129,7 +130,7 @@ test('Day-before text: needs Twilio set up, a valid phone, texting permission, a
 test('Day-before text: sent through Twilio with a delivery callback, and logged',async()=>{
  twilioOn();s.customer.sms_consent_at='2026-12-01T10:00:00Z';const r=await textNow();assert.equal(r.status,200);const out=await r.json();assert.equal(out.segments,2);
  const [t]=s.twilio;assert.match(t.url,/\/Accounts\/ACa{32}\/Messages\.json$/);assert.equal(t.form.get('To'),'+14695550101');assert.equal(t.form.get('From'),'+14695551234');
- assert.match(t.form.get('Body'),/^The Movers: Your move is tomorrow, Mon 11\/30, arrival 2-3PM\./);assert.match(t.form.get('StatusCallback'),/movers-sms-webhook\?text_id=proposal-1$/);
+ assert.match(t.form.get('Body'),/^The Movers: Your move is Mon 11\/30, arrival 2-3PM\./);assert.match(t.form.get('StatusCallback'),/movers-sms-webhook\?text_id=proposal-1$/);
  const log=rows('customer_texts')[0];assert.deepEqual([log.kind,log.reason,log.to_phone,log.sent_by],['reminder','manual','+14695550101','office-user']);
  assert.deepEqual(s.rpcs.find(x=>x[0]==='finish_customer_text')[1].new_status,'queued');assert.equal(s.sends.length,0,'no email');
  s.twilioFail=true;const f=await textNow();assert.equal(f.status,502);assert.match((await f.json()).error,/21610/);assert.equal(s.rpcs.filter(x=>x[0]==='finish_customer_text').at(-1)[1].new_status,'failed')});

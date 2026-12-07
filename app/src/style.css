@@ -512,3 +512,6 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .depositpay{margin-top:12px;padding:14px 16px;border-radius:10px;background:#fff;border:1px solid #ecd28a}
 .depositpay p{margin:0 0 10px}
 .depositpay .muted{margin:8px 0 0;font-size:13px}
+
+/* Estimate preview: deposit paid (owner report 2026-12-06) */
+.depositok{color:#2e7d4f;font-weight:700}

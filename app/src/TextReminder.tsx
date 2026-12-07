@@ -31,8 +31,10 @@ export default function TextReminder({companyId,jobId,booked}:{companyId:string;
    if(r.error){let m='Could not send the text.';try{const b=await r.error.context.json();m=b.error??m}catch{/* keep generic */}throw Error(m)}
    if(r.data?.error)throw Error(r.data.error);setMsg(`Text sent to ${formatPhone(r.data?.to)} (${r.data?.segments} segment${r.data?.segments===1?'':'s'}).`);setRev(n=>n+1)}
   catch(e){setError(errorText(e,'Could not send the text.'))}finally{setBusy(false)}}
- return <div className="textpanel">
-  <h3>Text messages</h3>
+ // Its own panel near the bottom of the job, above Change history (owner request 2026-12-06), so the deposit and
+ // work order sections come first.
+ return <section className="panel jobpanel textpanel">
+  <h2>Text messages</h2>
   {!validPhone?<p className="muted">No mobile number on file, so no texts. Add one on the Customers screen.</p>:<>
    <label className="inlinecheck"><input type="checkbox" checked={!!c.sms_consent_at} disabled={busy} onChange={e=>consent(e.target.checked)}/>Customer agreed to get texts about their move ({formatPhone(c.phone)})</label>
    {c.sms_consent_at&&<p className="muted">Agreed {when(c.sms_consent_at)} · {c.sms_consent_source==='proposal'?'on the Written Proposal page':'recorded by the office'}</p>}
@@ -42,5 +44,5 @@ export default function TextReminder({companyId,jobId,booked}:{companyId:string;
   {validPhone?<Conversation key={rev} companyId={companyId} phone={c.phone!} jobId={jobId}/>
    :sent.length>0&&<ul className="historylist">{sent.map(t=><li key={t.id}>{label(t)} · {STATUS[t.status]??t.status}{t.error&&t.status==='failed'?` (error ${t.error})`:''} · {when(t.created_at)}{t.reason==='auto_day_before'?' · automatic':t.reason==='crew'?' · sent by the crew':''}</li>)}</ul>}
   <p className="error" role="alert">{error}</p><p className="success" role="status">{msg}</p>
- </div>;
+ </section>;
 }

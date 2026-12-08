@@ -28,7 +28,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
  const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
 globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
- rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='due_truck_alerts')return {data:s.truckAlerts??[],error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
+ rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='due_truck_alerts')return {data:s.truckAlerts??[],error:null};if(name==='square_job_info')return {data:s.payInfo??{status:s.job.status,bill:{balance_cents:0,paid_cents:41250,deposit_paid_cents:0,subtotal_cents:41250}},error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
  if(String(url).startsWith('https://api.twilio.com/')){s.twilio.push({url:String(url),form:new URLSearchParams(String(opts.body)),auth:opts.headers.Authorization});
   return new Response(JSON.stringify(s.twilioFail?{code:21610,message:'unsubscribed'}:{sid:'SM'+'e'.repeat(32),status:'queued'}),{status:s.twilioFail?400:201})}
@@ -107,7 +107,7 @@ test('Signed work order: the job’s crew leader or the office emails the saved 
  assert.equal(m.attachments[0].filename,'The-Movers-work-order-11-30-2026.pdf');assert.ok(m.attachments[0].content.length>1000);assert.match(m.html,/Hi Iris,/);assert.equal(rows('customer_emails')[0].kind,'work_order');
  assert.ok(m.html.includes(SITE+'/brand/email-work-order.jpg'),'its own "move complete" banner');assert.ok(!m.html.includes('email-proposal.jpg'),'not the proposal banner');
  s.role='owner';s.assigned=false;assert.equal((await workOrder()).status,200,'office can resend')});
-test('Work order email: nothing saved yet, or no customer email, gives a clear message',async()=>{s.role='owner';s.docs=[];let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Save the signed work order first/);
+test('Work order email: nothing saved yet, or no customer email, gives a clear message',async()=>{s.role='owner';s.docs=[];s.job.status='completed';let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Save the signed work order first/);
  s.docs=[{object_path:'missing.pdf'}];assert.equal((await workOrder()).status,502);s.docs=[{object_path:'x.pdf'}];s.customer.email='';r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/no email address/);assert.equal(s.sends.length,0)});
 // ---- Day-before TEXT (Twilio mocked; nothing is sent)
 const textNow=()=>call({channel:'text',kind:'reminder',reason:'manual'});
@@ -198,3 +198,15 @@ test('Truck alert: one email to the office listing the jobs; remembered so each 
  s.resendOk=false;s.inserted={};assert.deepEqual(await (await auto()).json(),{ok:true,sent:0,failed:1});assert.equal(rows('truck_alerts').length,0,'not remembered when the email failed (tries again)');
  s.resendOk=true;s.truckAlerts=[];const r=await call({mode:'schedule',which:'truck_alert',enabled:true});assert.equal(r.status,200);
  assert.equal(s.rpcs.find(x=>x[0]==='configure_email_schedule'&&x[1].which==='truck_alert')[1].enabled,true)});
+
+// ---- Receipt safety (owner request 2026-12-07): never send the work order before the money is in
+test('Work order email is refused unless the move is finished and paid in full',async()=>{
+ s.job.status='completed';s.docs=[{object_path:'co/job/user/work-order.pdf'}];s.role='owner';
+ const bill=(b)=>({status:'completed',bill:{balance_cents:0,paid_cents:0,deposit_paid_cents:0,subtotal_cents:43000,...b}});
+ s.payInfo=bill({balance_cents:38000,deposit_paid_cents:5000});let r=await workOrder();assert.equal(r.status,400);assert.match((await r.json()).error,/Not paid in full: \$380\.00 is still due/);
+ s.payInfo=bill({});r=await workOrder();assert.match((await r.json()).error,/No payment is recorded/);
+ s.payInfo={...bill({paid_cents:43000}),status:'booked'};r=await workOrder();assert.match((await r.json()).error,/not finished yet/);
+ assert.equal(s.sends.length,0,'nothing was emailed');
+ s.payInfo=bill({deposit_paid_cents:43000});assert.equal((await workOrder()).status,200,'paid entirely by the deposit counts');
+ s.payInfo=bill({paid_cents:38000,deposit_paid_cents:5000});assert.equal((await workOrder()).status,200);
+ assert.equal(fn.paidInFull(null),'Could not check the payment for this job. Try again.')});

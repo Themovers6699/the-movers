@@ -1098,4 +1098,26 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209010000_r
   assert.equal(await pay('ord-reserve','pay-reserve'),'duplicate','Square resending changes nothing');
   assert.equal((await get(tR)).job_status,'booked');assert.equal(await sq(tR),null,'no second deposit once booked')});
 }
+
+// Square app charges: matched by amount when the phone doesn't come back (owner's live test 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209020000_pos_match.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209020000_pos_match.sql',import.meta.url),'utf8'));
+{
+ const jA=uuid(1200),jB=uuid(1202),cA1=uuid(1210),cA2=uuid(1211),cB=uuid(1212);
+ const charge=(id,job,mins)=>db.exec(`INSERT INTO public.square_pos_charges(id,company_id,job_id,amount_cents,card_fee_cents,tip_cents,token_hash,created_by,created_at)
+  VALUES('${id}','${company}','${job}',100,3,0,'${'a'.repeat(64)}','${owner}',now()-interval '${mins} minutes')`);
+ const match=async(total,at='now()')=>(await db.query(`select public.match_pos_charge($1,${at}) m`,[total])).rows[0].m;
+ await test('Square app charge: a payment without the tag matches the newest charge started for that exact total on one job',async()=>{
+  await charge(cA1,jA,10);await charge(cA2,jA,5);
+  assert.equal(await match(103),cA2,'newest charge on the job');
+  assert.equal(await match(1103),null,'different total');
+  assert.equal(await match(103,"now()-interval '2 hours'"),null,'only charges started in the 30 minutes before the payment');
+  await charge(cB,jB,3);assert.equal(await match(103),null,'same total on two different jobs: left for the office');
+  await db.exec(`DELETE FROM public.square_pos_charges WHERE id='${cB}'`);assert.equal(await match(103),cA2)});
+ await test('Square app charge: once recorded it is never recorded twice, and stale tries on the same job are not matched',async()=>{
+  assert.equal((await db.query('select public.record_pos_payment($1,$2,$3,$4) r',[cA2,'ord-match','pay-match',103])).rows[0].r,'payment');
+  assert.equal(await match(103),null,'the job already has this card payment: the older try is not used');
+  assert.equal((await db.query('select public.record_pos_payment($1,$2,$3,$4) r',[cA1,'ord-match-2','pay-match',103])).rows[0].r,'duplicate','same Square payment');
+  assert.equal((await db.query(`select count(*)::int n from public.payment_records where reference='pay-match'`)).rows[0].n,1)});
+}
 console.log(checks.length+' database checks passed');await db.close();

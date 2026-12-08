@@ -65,9 +65,16 @@ export async function handler(req:Request){
   // Not a pay link: a crew charge started in the Square app carries "MV-<charge id>" in its note. Recorded here too, in
   // case the phone never came back to the app (recorded once either way).
   const crew=r.data==='unknown'&&typeof payment.note==='string'?/MV-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(payment.note):null;
-  if(crew){
-   const tip=Number(payment.tip_money?.amount??0),paid=Number(payment.amount_money?.amount??amount-tip);
-   const p=await admin.rpc('record_pos_payment',{p_charge:crew[1],p_order_id:String(payment.order_id),p_payment_id:String(payment.id),p_paid_cents:paid,p_square_tip_cents:tip});
+  const tip=Number(payment.tip_money?.amount??0),paid=Number(payment.amount_money?.amount??amount-tip);
+  let charge=crew?.[1]??null;
+  // No tag (Square's app doesn't always pass our note on, owner's test 2026-12-08): the charge just started in our app
+  // for this exact total. The database only answers when that is unambiguous and not already entered by hand.
+  if(!charge&&r.data==='unknown'&&Number.isSafeInteger(paid)&&paid>0){
+   const m=await admin.rpc('match_pos_charge',{p_total_cents:paid,p_paid_at:typeof payment.created_at==='string'?payment.created_at:null});
+   if(!m.error&&typeof m.data==='string')charge=m.data;
+  }
+  if(charge){
+   const p=await admin.rpc('record_pos_payment',{p_charge:charge,p_order_id:String(payment.order_id),p_payment_id:String(payment.id),p_paid_cents:paid,p_square_tip_cents:tip});
    if(p.error)return new Response('Try again',{status:503});
   }
   return new Response('ok');

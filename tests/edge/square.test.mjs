@@ -107,7 +107,7 @@ test('Webhook: a crew charge (note MV-<charge>) is recorded from Square\'s notic
  const body=JSON.stringify({type:'payment.updated',data:{object:{payment:{id:'PAY9',status:'COMPLETED',order_id:'ORD9',note:'MV-00000000-0000-4000-8000-0000000000cc Job ABCD1234',amount_money:{amount:10300,currency:'USD'},tip_money:{amount:500,currency:'USD'},total_money:{amount:10800,currency:'USD'}}}}});
  assert.equal((await post(body)).status,200);
  assert.deepEqual(s.rpcs.at(-1),['record_pos_payment',{p_charge:'00000000-0000-4000-8000-0000000000cc',p_order_id:'ORD9',p_payment_id:'PAY9',p_paid_cents:10300,p_square_tip_cents:500}]);
- const n=s.rpcs.length;await post(event());assert.equal(s.rpcs.length,n+1,'pay-link payments do not touch crew charges')});
+ s.rpcResult={record_square_payment:{data:'payment',error:null}};const n=s.rpcs.length;await post(event());assert.equal(s.rpcs.length,n+1,'pay-link payments do not touch crew charges')});
 
 // ---- Reserve My Spot (owner request 2026-12-08)
 test('Reserve My Spot: the deposit link from a reservation is marked to book the job; other deposit links are not',async()=>{
@@ -128,3 +128,16 @@ test('Reserve My Spot: the office email warns when the day already has other job
  assert.match(hook.bookedOnlineEmail(j,5000,3,'https://app.example').text,/That day now has 3 booked jobs/);
  assert.match(hook.bookedOnlineEmail(j,5000,1,'https://app.example').text,/No other jobs are booked that day/);
  assert.match(hook.bookedOnlineEmail(j,5000,1,'https://app.example').html,/A &amp; B/,'names are escaped')});
+
+// ---- Square app charge without the tag (owner's live test 2026-12-08)
+const posEvent=()=>JSON.stringify({type:'payment.updated',data:{object:{payment:{id:'PAYPOS',status:'COMPLETED',order_id:'ORDPOS',created_at:'2026-12-08T19:02:50Z',total_money:{amount:103,currency:'USD'},amount_money:{amount:103,currency:'USD'}}}}});
+test('Webhook: a Square app payment with no tag is matched to the charge started for that exact amount',async()=>{
+ const id='00000000-0000-4000-8000-0000000000cc';
+ s.rpcResult={record_square_payment:{data:'unknown',error:null},match_pos_charge:{data:id,error:null},record_pos_payment:{data:'payment',error:null}};
+ assert.equal((await post(posEvent())).status,200);
+ assert.deepEqual(s.rpcs.find(x=>x[0]==='match_pos_charge')[1],{p_total_cents:103,p_paid_at:'2026-12-08T19:02:50Z'});
+ assert.equal(s.rpcs.find(x=>x[0]==='record_pos_payment')[1].p_charge,id);
+ s.rpcs=[];s.rpcResult={record_square_payment:{data:'unknown',error:null},match_pos_charge:{data:null,error:null}};
+ assert.equal((await post(posEvent())).status,200);assert.ok(!s.rpcs.some(x=>x[0]==='record_pos_payment'),'no clear match: nothing recorded (the office records it)');
+ s.rpcs=[];s.rpcResult={record_square_payment:{data:'payment',error:null}};
+ assert.equal((await post(posEvent())).status,200);assert.ok(!s.rpcs.some(x=>x[0]==='match_pos_charge'),'pay links are never matched by amount')});

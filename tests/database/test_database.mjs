@@ -1064,4 +1064,38 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209000000_p
   await asUser(owner,'select public.update_attendance($1,$2,$3,$4,$5)',[company,jobEvent.id,'called_off','','2026-03-01']);
   assert.equal((await db.query('select day from public.attendance_events where id=$1',[jobEvent.id])).rows[0].day.toISOString(),jobEvent.day.toISOString(),'a job record keeps the move date')});
 }
+
+// Reserve My Spot: agree + pay the deposit online = booked (owner request 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209010000_reserve_online.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209010000_reserve_online.sql',import.meta.url),'utf8'));
+{
+ const jR=uuid(1200),jP=uuid(1201),jO=uuid(1202),tR='R'.repeat(43),tP='P'.repeat(43),tO='O'.repeat(43);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents) VALUES
+  ('${jR}','${company}','${customer}','Reserve Online','2030-02-01','08:00','1 A','2 B','residential','estimate',2,'hourly',12000,14500,5000),
+  ('${jP}','${company}','${customer}','Past Date','2020-01-05','08:00','1 A','2 B','residential','estimate',2,'hourly',12000,14500,5000),
+  ('${jO}','${company}','${customer}','Office Link','2030-02-02','08:00','1 A','2 B','residential','estimate',2,'hourly',12000,14500,5000);
+  INSERT INTO public.job_proposals(company_id,job_id,token_hash,content,to_email) VALUES
+  ('${company}','${jR}',encode(sha256(convert_to('${tR}','UTF8')),'hex'),'{"kind":"estimate","paragraphs":["Estimate"],"terms":["Term"]}','c@example.test'),
+  ('${company}','${jP}',encode(sha256(convert_to('${tP}','UTF8')),'hex'),'{"kind":"estimate","paragraphs":["Estimate"],"terms":["Term"]}','c@example.test'),
+  ('${company}','${jO}',encode(sha256(convert_to('${tO}','UTF8')),'hex'),'{"kind":"proposal","paragraphs":["Proposal"],"terms":["Term"]}','c@example.test');
+  INSERT INTO public.square_pay_links(company_id,job_id,kind,amount_cents,status,order_id,books_job) VALUES
+  ('${company}','${jR}','deposit',5000,'open','ord-reserve',true),('${company}','${jO}','deposit',5000,'open','ord-office',false)`);
+ const get=async t=>(await db.query('select public.get_proposal($1) p',[t])).rows[0].p;
+ const sq=async t=>(await db.query('select public.square_proposal_job($1) p',[t])).rows[0].p;
+ const agree=t=>db.query('select public.agree_to_proposal($1,$2) a',[t,'Iris Faulk']);
+ const pay=(o,p)=>db.query('select public.record_square_payment($1,$2,$3) r',[o,p,5000]).then(r=>r.rows[0].r);
+ const job=async id=>(await db.query('select status,booked_online_at,booked_at,deposit_paid_cents from public.jobs where id=$1',[id])).rows[0];
+ await test('Reserve My Spot: the customer agrees to the terms on an estimate, then the deposit link opens (marked to book the job)',async()=>{
+  const p=await get(tR);assert.deepEqual([p.kind,p.date_passed,p.job_status],['estimate',false,'estimate']);
+  assert.equal(await sq(tR),null,'no deposit button before agreeing');
+  await agree(tR);const info=await sq(tR);assert.equal(info.books_job,true);assert.equal(info.deposit_due_cents,5000);
+  assert.equal((await get(tP)).date_passed,true);await assert.rejects(agree(tP),/date has passed/);
+  await assert.rejects(agree(tO),/can no longer be confirmed/,'a Written Proposal still needs a booked job')});
+ await test('Reserve My Spot: paying the reservation deposit books the estimate once; an office deposit link does not book',async()=>{
+  assert.equal(await pay('ord-office','pay-office'),'deposit');let o=await job(jO);assert.deepEqual([o.status,Number(o.deposit_paid_cents)],['estimate',5000]);
+  assert.equal(await pay('ord-reserve','pay-reserve'),'booked_online');const r=await job(jR);
+  assert.equal(r.status,'booked');assert.ok(r.booked_online_at,'stamped booked online');assert.ok(r.booked_at,'the Jobs badge counts it');assert.equal(Number(r.deposit_paid_cents),5000);
+  assert.equal(await pay('ord-reserve','pay-reserve'),'duplicate','Square resending changes nothing');
+  assert.equal((await get(tR)).job_status,'booked');assert.equal(await sq(tR),null,'no second deposit once booked')});
+}
 console.log(checks.length+' database checks passed');await db.close();

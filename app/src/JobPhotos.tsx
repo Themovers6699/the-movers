@@ -8,7 +8,7 @@ type Photo={id:string;object_path:string;category:string;caption:string|null;cre
 const here=()=>new Promise<GeolocationPosition|null>(ok=>{if(!('geolocation' in navigator))return ok(null);navigator.geolocation.getCurrentPosition(p=>ok(p),()=>ok(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})});
 const when=(t:string)=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const mapLink=(p:Photo)=>p.latitude!=null&&p.longitude!=null?`https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`:null;
-const CATEGORIES:[string,string][]=[['before','Before'],['after','After'],['damage','Damage'],['other','Other']];
+const CATEGORIES:[string,string][]=[['before','Before'],['after','After'],['damage','Damage'],['uniform','Uniform'],['other','Other']];
 
 /** Shrink a phone photo to max 1600 px JPEG before upload (faster on mobile data, smaller storage). */
 async function compress(file:File):Promise<Blob>{

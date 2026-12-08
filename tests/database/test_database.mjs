@@ -1029,4 +1029,39 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261208010000_c
   await assert.rejects(asUser(sa,'select public.delete_points($1,$2)',[company,adj]),/Only the office/);
   await asUser(owner,'select public.delete_points($1,$2)',[company,adj]);assert.equal(await bal(sa),-287)});
 }
+
+// Office corrections for points and attendance (owner request 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209000000_points_corrections.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209000000_points_corrections.sql',import.meta.url),'utf8'));
+{
+ const sa=uuid(1100),sb=uuid(1101);
+ const bal=async u=>(await asUser(owner,'select balance from public.crew_points($1) where user_id=$2',[company,u])).rows[0].balance;
+ const hist=async u=>(await asUser(owner,'select * from public.points_history($1,$2)',[company,u])).rows;
+ const fix=(who,u,key,note='')=>asUser(who,'select public.fix_auto_points($1,$2,$3,$4) b',[company,u,key,note]).then(r=>r.rows[0].b);
+ await test('Corrections: office cancels an automatic line once (kept in history), can undo it, and can set a total with a reason',async()=>{
+  assert.equal(await fix(owner,sa,'show_up:2026-03-10'),-292);
+  await assert.rejects(fix(owner,sa,'show_up:2026-03-10'),/already corrected/);
+  await assert.rejects(fix(sa,sa,'show_up:2026-03-11'),/Only the office/);
+  await assert.rejects(fix(owner,sa,'show_up:2020-01-01'),/no longer/);
+  let h=await hist(sa);assert.equal(h.find(r=>r.auto_key==='show_up:2026-03-10').fixed,true);
+  const ns=h.find(r=>r.kind==='no_show');assert.equal(await fix(owner,sa,ns.auto_key,'Car broke down, he called'),-242);
+  h=await hist(sa);const corr=h.find(r=>r.is_fix&&r.points===50);assert.equal(corr.note,'Car broke down, he called');
+  await asUser(owner,'select public.delete_points($1,$2)',[company,corr.entry_id]);assert.equal(await bal(sa),-292,'removing the correction undoes it');
+  await assert.rejects(asUser(owner,'select public.set_points_total($1,$2,$3,$4)',[company,sa,1000,' ']),/note/);
+  await assert.rejects(asUser(sa,'select public.set_points_total($1,$2,$3,$4)',[company,sa,1000,'x']),/Only the office/);
+  await asUser(owner,'select public.set_points_total($1,$2,$3,$4)',[company,sa,1000,'From the paper sheet']);assert.equal(await bal(sa),1000,'big corrections allowed');
+  await assert.rejects(asUser(owner,'select public.set_points_total($1,$2,$3,$4)',[company,sa,1000,'again']),/already have/);
+  assert.ok((await hist(sa)).some(r=>r.kind==='adjust'&&r.note==='Set to 1000: From the paper sheet'))});
+ await test('Corrections: office edits an attendance record (type, note, date when not on a job); points follow',async()=>{
+  const before=await bal(sb);const id=(await db.query(`select id from public.attendance_events where user_id=$1 and kind='called_off'`,[sb])).rows[0].id;
+  await assert.rejects(asUser(sb,'select public.update_attendance($1,$2,$3,$4,$5)',[company,id,'left_early','',null]),/Only the office/);
+  await asUser(owner,'select public.update_attendance($1,$2,$3,$4,$5)',[company,id,'no_show','Did not call','2026-03-16']);
+  const e=(await db.query('select kind,note,day from public.attendance_events where id=$1',[id])).rows[0];
+  assert.deepEqual([e.kind,e.note,e.day.toISOString().slice(0,10)],['no_show','Did not call','2026-03-16']);
+  assert.equal(await bal(sb),before-25,'no-show costs 25 more than a call-off');
+  await assert.rejects(asUser(owner,'select public.update_attendance($1,$2,$3,$4,$5)',[company,id,'no_show','','2031-01-01']),/today or earlier/);
+  const jobEvent=(await db.query(`select id,day from public.attendance_events where user_id=$1 and kind='no_show'`,[sa])).rows[0];
+  await asUser(owner,'select public.update_attendance($1,$2,$3,$4,$5)',[company,jobEvent.id,'called_off','','2026-03-01']);
+  assert.equal((await db.query('select day from public.attendance_events where id=$1',[jobEvent.id])).rows[0].day.toISOString(),jobEvent.day.toISOString(),'a job record keeps the move date')});
+}
 console.log(checks.length+' database checks passed');await db.close();

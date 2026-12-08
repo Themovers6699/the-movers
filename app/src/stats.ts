@@ -70,4 +70,5 @@ export const bonusProgress=(balance:number)=>Math.max(0,Math.min(100,Math.round(
 /** Bonuses waiting to be handed over (more than one if the office hasn't paid out for a while). */
 export const bonusesDue=(balance:number)=>balance>=BONUS_AT?Math.floor(balance/BONUS_AT):0;
 export type PointsRow={user_id:string;display_name:string;role:string;active:boolean;balance:number;earned_this_month:number;bonuses_paid:number;last_bonus:string|null};
-export type PointsEntry={day:string;kind:PointKind;points:number;label:string|null;note:string;entry_id:string|null};
+/** auto_key: an automatic line (can be corrected once; fixed = already corrected). is_fix: an office correction. */
+export type PointsEntry={day:string;kind:PointKind;points:number;label:string|null;note:string;entry_id:string|null;auto_key?:string|null;fixed?:boolean;is_fix?:boolean};

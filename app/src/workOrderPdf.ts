@@ -76,8 +76,7 @@ export async function buildWorkOrderPdf(d:Detail,opts:{logo?:string}={}):Promise
   for(const a of d.add_ons??[])row(`${a.name} (${Number(a.quantity)} x ${money(a.unit_price_cents)})`,money(a.total_cents));
   if(Number(b.discount_cents)>0)row(`Discount${d.discount_reason?`: ${d.discount_reason}`:''}`,'-'+money(b.discount_cents));
   row('Moving charges total',money(b.subtotal_cents),{bold:true,fill:true});
-  if(dep>0)row('Deposit paid before the move','-'+money(dep));
-  row('Due at the move',money(Number(b.owed_cents)),{bold:true});
+  // The deposit is shown once, in Payments (owner 2026-12-07: listing it here too confused customers).
   y+=8;tableHead('PAYMENTS');
   if(dep>0)row('Deposit',money(dep));
   for(const p of d.payments??[]){const extra=[p.card_fee_cents?`${money(p.card_fee_cents)} card fee (3%)`:'',p.tip_cents?`${money(p.tip_cents)} tip`:''].filter(Boolean).join(' + ');

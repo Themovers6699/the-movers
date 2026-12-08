@@ -20,3 +20,12 @@ export function truckLook(j:{truck_id?:string|null;truck_needed?:boolean|null},t
 export const dayItems=(jobs:Booked[],trucks:Truck[])=>[...jobs].sort(byTime).map(j=>({id:j.id,label:`${j.crew_size}M-${shortTime(j.arrival_time)}`,...truckLook(j,trucks)}));
 /** Readable text on a colored chip: white on dark colors, navy on light ones. */
 export function textOn(hex:string){const n=parseInt(hex.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255;return (r*299+g*587+b*114)/1000>150?'#173043':'#ffffff'}
+
+// Approved days off on the calendars (owner request 2026-12-08): the estimate calendar shows "LP-Off", the jobs
+// calendar shows the full name, both in orange, so jobs aren't booked without enough people.
+export type DayOff={user_id:string;name:string;start_date:string;end_date:string};
+/** "Logan Priess" -> "LP"; one name -> first two letters ("Logan" -> "LO"); up to 3 letters for long names. */
+export function initials(name:string){const w=name.trim().split(/\s+/).filter(Boolean);if(!w.length)return '?';
+ if(w.length===1)return w[0].slice(0,2).toUpperCase();return w.slice(0,3).map(x=>x[0]).join('').toUpperCase()}
+/** People off on a day (YYYY-MM-DD), by name. */
+export const offOn=(list:DayOff[],day:string)=>list.filter(o=>o.start_date<=day&&o.end_date>=day).sort((a,b)=>a.name.localeCompare(b.name));

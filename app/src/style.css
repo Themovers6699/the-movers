@@ -624,3 +624,9 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .settotal input[type=number]{width:110px}
 .settotal input:not([type]){flex:1;min-width:180px}
 .settotal small{flex-basis:100%}
+/* Approved days off on the calendars (owner 2026-12-08) */
+.dayjob.dayoff,.dayoff{background:#fed7aa;color:#7c2d12;border:1px solid #fb923c;border-radius:4px;padding:0 4px;font-weight:700}
+.dateday.selected .dayoff{background:#fff1e0}
+.offlist{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 2px}
+.offchip{display:inline-block;background:#fed7aa;color:#7c2d12;border:1px solid #fb923c;border-left:4px solid #ea580c;border-radius:5px;padding:4px 8px;font-size:12px;font-weight:700;line-height:1.3}
+.upgroup .offlist{margin:0 0 8px}

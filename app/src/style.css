@@ -550,3 +550,41 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .unassignedbox ul{margin:6px 0 0;padding-left:18px}
 .unassignedbox li{margin:3px 0}
 .urgenttag{margin-left:8px;padding:1px 7px;border-radius:999px;background:#dc2626;color:#fff;font-size:.72rem;font-weight:800}
+
+/* Employee stats, attendance and time off (owner request 2026-12-07) */
+.statsrange{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:6px 0 4px}
+.statsrange .miniswitch{flex-wrap:wrap}
+.customrange{max-width:360px}.customrange label{margin:0}
+.kpis b.kpi-bad{color:#a33c38}.kpis b.kpi-watch{color:#8a6510}.kpis b.kpi-good{color:#2e8b57}
+.statstable td,.statstable th{white-space:nowrap}
+.statstable td:first-child{white-space:normal;min-width:180px}
+.statstable .badge{margin-left:0}
+.clickrow{cursor:pointer}.clickrow:hover td{background:#f5f7f9}.clickrow.open td{background:#eef2f5}
+.clickrow .linkbtn{font-weight:700;text-decoration:none;padding:0}
+.detailrow>td{background:#fafbfc;padding:12px 16px}
+.statdetail{display:grid;grid-template-columns:1fr 1.4fr;gap:20px}
+.statdetail h4{margin:2px 0 6px;font-size:14px;color:#55758a;text-transform:uppercase;letter-spacing:.03em}
+.statdetail li{margin:4px 0}.statdetail .badge{margin:0 4px}
+.timeoffinbox{border:1px solid #f0d58a;background:#fffaf0;border-radius:12px;padding:12px 16px;margin:12px 0}
+.timeoffinbox h3{margin:0 0 8px}
+.timeoffcard{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #f0e2bd}
+.timeoffcard:first-of-type{border-top:0}
+.timeoffcard p{margin:4px 0}
+.timeoffactions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.timeoffactions input{width:220px}
+.approvebtn,.declinebtn{border:0;border-radius:8px;padding:9px 16px;font-weight:700;color:white;cursor:pointer}
+.approvebtn{background:#2e8b57}.declinebtn{background:#a33c38}
+.approvebtn:focus-visible,.declinebtn:focus-visible{outline:3px solid #dba931;outline-offset:2px}
+.timeoffform{border:1px solid #d5dee5;border-radius:12px;padding:12px 16px;background:#fafbfc;max-width:560px}
+.timeoffform h3{margin:0 0 6px}
+.timeofflist{list-style:none;padding-left:0}
+.timeoffitem{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #e6eaee}
+.timeoffitem .notice{margin:6px 0 0}
+.attendanceform{max-width:920px}
+@media (max-width:700px){.statdetail{grid-template-columns:1fr}.timeoffactions input{width:100%}.timeoffactions button{flex:1}}
+/* Five crew tabs now (Time off, My stats): smaller labels so they fit a phone. */
+@media (max-width:650px){
+ .crewmode nav.single{gap:4px;padding-left:4px;padding-right:4px}
+ .crewmode nav.single>button{font-size:12.5px;padding:12px 2px;line-height:1.15}
+ .crewmode nav.single>button .navbadge{right:2px}
+}

@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {rangeFor,dayRange,dayCount,percent,onTimeTone,attendanceTone,attendanceLabel} from '../src/stats.ts';
+import {rangeFor,dayRange,dayCount,percent,onTimeTone,attendanceTone,attendanceLabel,signed,bonusProgress,bonusesDue,pointLabel,POINT_RULES} from '../src/stats.ts';
 
 test('Date range presets: weeks Monday to Sunday, last month across the new year',()=>{
  assert.deepEqual(rangeFor('week','2026-12-09'),{from:'2026-12-07',to:'2026-12-13'});
@@ -21,4 +21,12 @@ test('Percent and colors',()=>{
  assert.equal(attendanceTone({no_shows:1,called_off:0,left_early:0}),'bad');assert.equal(attendanceTone({no_shows:0,called_off:1,left_early:0}),'watch');
  assert.equal(attendanceTone({no_shows:0,called_off:3,left_early:0}),'bad');assert.equal(attendanceTone({no_shows:0,called_off:0,left_early:0}),'good');
  assert.equal(attendanceLabel('no_show'),'No-show');
+});
+
+test('points helpers: signs, progress to the $25 bonus, bonuses due, labels',()=>{
+ assert.equal(signed(5),'+5');assert.equal(signed(-50),'−50');assert.equal(signed(0),'0');
+ assert.equal(bonusProgress(-40),0);assert.equal(bonusProgress(250),50);assert.equal(bonusProgress(730),100);
+ assert.equal(bonusesDue(499),0);assert.equal(bonusesDue(500),1);assert.equal(bonusesDue(1020),2);
+ assert.equal(pointLabel('bonus_paid'),'$25 bonus paid');assert.equal(pointLabel('uniform'),'Wore the uniform');
+ assert.deepEqual(POINT_RULES.map(r=>r.points),[5,3,25,250,-50,-25]);
 });

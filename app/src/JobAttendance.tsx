@@ -42,7 +42,7 @@ export default function JobAttendance({companyId,jobId,crew,today,moveDate,onRem
     <label>Note (optional)<input maxLength={500} value={note} placeholder="e.g. sick" onChange={e=>setNote(e.target.value)}/></label>
    </div>
    <button className="secondary" disabled={!pick||busy}>{busy?'Saving…':'Record'}</button>
-   <p className="muted">{future?'Before the move date you can record a call-off. ':''}No-show and called off take the person off this job's crew and show in Employee stats; left early keeps them on it.</p>
+   <p className="muted">{future?'Before the move date you can record a call-off. ':''}No-show and called off take the person off this job's crew and show in Employee stats (they also cost points: no-show −50, called off −25); left early keeps them on it.</p>
   </form>:<p className="muted">No crew assigned to this job.</p>}
  </section>;
 }

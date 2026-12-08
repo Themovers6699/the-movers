@@ -3,7 +3,8 @@ import {supabase} from './supabase';
 import {errorText} from './access';
 import {shortDate} from './pay';
 import StatsRange,{useStatsRange} from './StatsRange';
-import {attendanceLabel,dayRange,onTimeTone,percent,type AttendanceKind,type StatRow} from './stats';
+import {attendanceLabel,BONUS_AT,BONUS_DOLLARS,dayRange,onTimeTone,percent,POINT_RULES,signed,type AttendanceKind,type PointsEntry,type PointsRow,type StatRow} from './stats';
+import {PointsBar,PointsHistory} from './CrewPoints';
 
 type Event={id:string;day:string;kind:AttendanceKind;job_label:string|null;note:string};
 type StatJob={job_id:string;move_date:string;customer_name:string;on_time:boolean|null;complaint:boolean;damage_note:string|null};
@@ -21,7 +22,21 @@ export default function MyStats({companyId,userId,timezone='America/Chicago'}:{c
     setS(((a.data??[]) as StatRow[])[0]??null);setEvents((b.data??[]) as Event[]);setJobs((c.data??[]) as StatJob[])})
    .catch((x:unknown)=>{if(live)setError(errorText(x,'Could not load your stats.'))}).finally(()=>{if(live)setLoading(false)});
   return()=>{live=false}},[companyId,userId,from,to]);
+ // Points don't depend on the date range: they add up until the next $25 bonus.
+ const [pts,setPts]=useState<PointsRow|null>(null),[hist,setHist]=useState<PointsEntry[]>([]);
+ useEffect(()=>{let live=true;
+  Promise.all([supabase.rpc('my_points',{target_company:companyId}),supabase.rpc('points_history',{target_company:companyId,target_user:userId,max_rows:30})])
+   .then(([a,b])=>{if(!live)return;if(!a.error)setPts(((a.data??[]) as PointsRow[])[0]??null);if(!b.error)setHist((b.data??[]) as PointsEntry[])});
+  return()=>{live=false}},[companyId,userId]);
  return <section className="panel crew">
+  {pts&&<div className="mypoints">
+   <div className="mypointshead"><span>My points</span><b className={pts.balance<0?'neg':''}>{pts.balance}</b><small>of {BONUS_AT}</small></div>
+   <PointsBar balance={pts.balance}/>
+   <p>{pts.balance>=BONUS_AT?<b>You earned a ${BONUS_DOLLARS} bonus! The office has been told and will hand it to you.</b>:pts.balance<0?`Earn ${BONUS_AT-pts.balance} more points for a ${BONUS_DOLLARS} bonus.`:`${BONUS_AT-pts.balance} more points to a ${BONUS_DOLLARS} bonus.`}
+    {pts.bonuses_paid>0&&<small className="muted"> Bonuses received: {pts.bonuses_paid}.</small>}</p>
+   <details><summary>How to earn points</summary><ul className="plainlist">{POINT_RULES.map(r=><li key={r.kind}><span className={'pts '+(r.points!>0?'pts-plus':'pts-minus')}>{signed(r.points!)}</span> {r.label} <small className="muted">· {r.hint}</small></li>)}</ul></details>
+   <details><summary>My recent points</summary><PointsHistory entries={hist}/></details>
+  </div>}
   <div className="sectionheading"><h2>My stats</h2></div>
   <StatsRange state={rs}/>
   <p className="muted">{dayRange(from,to)} · completed jobs. On time = the crew started by the end of the arrival window.</p>

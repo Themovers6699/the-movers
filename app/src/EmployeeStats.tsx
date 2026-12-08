@@ -73,7 +73,7 @@ export default function EmployeeStats({companyId,timezone='America/Chicago',onCh
     <div><span>Left early</span><b>{team.le}</b></div>
     <div><span>Days off approved</span><b>{team.off}</b></div>
    </div>
-   {!rows.length?<div className="empty"><h3>No crew to show yet.</h3><p>Add crew under Staff &amp; access.</p></div>:
+   {!rows.length?<div className="empty"><h3>No crew to show yet.</h3><p>Add crew on the Staff tab.</p></div>:
    <div className="tablewrap"><table className="statstable"><thead><tr><th>Name</th><th>Jobs</th><th>On time</th><th>Complaints</th><th>Damage notes</th><th>No-shows</th><th>Called off</th><th>Left early</th><th>Days off</th></tr></thead><tbody>
     {rows.map(r=>{const isOpen=open===r.user_id,mine=events.filter(e=>e.user_id===r.user_id);return <Fragment key={r.user_id}>
      <tr className={'clickrow'+(isOpen?' open':'')} onClick={()=>setOpen(isOpen?'':r.user_id)}>

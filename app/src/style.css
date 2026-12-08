@@ -588,3 +588,32 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
  .crewmode nav.single>button{font-size:12.5px;padding:12px 2px;line-height:1.15}
  .crewmode nav.single>button .navbadge{right:2px}
 }
+/* Staff & access sub-tabs + crew points (owner 2026-12-08) */
+.subtabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 14px;border-bottom:2px solid #e6eaee}
+.subtabs button{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:10px 16px;margin-bottom:-2px;font:inherit;font-weight:700;color:#55758a;cursor:pointer;border-bottom:3px solid transparent}
+.subtabs button:hover{color:#1a3041}
+.subtabs button.selected{color:#1a3041;border-bottom-color:#dba931}
+.subtabs button:focus-visible{outline:3px solid #dba931;outline-offset:2px}
+.subtabs .navbadge{position:static;box-shadow:none}
+.pointsbar{display:inline-block;width:140px;height:10px;border-radius:999px;background:#e6eaee;overflow:hidden;vertical-align:middle}
+.pointsbar>span{display:block;height:100%;background:#dba931;border-radius:999px;transition:width .3s}
+.pointsbar>span.full{background:#2e8b57}
+.pts{display:inline-block;min-width:44px;text-align:center;font-weight:800;border-radius:6px;padding:2px 6px;font-size:13px}
+.pts-plus{background:#e3f3ea;color:#1f6b42}.pts-minus{background:#f8e1df;color:#9b2c22}
+.pointslist li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid #eef2f5}
+.pointslist li .linkbtn{margin-left:auto}
+.neg{color:#a33c38}
+.bonusinbox{border-color:#9fd3b3;background:#f3faf5}
+.bonusinbox .timeoffcard{border-top-color:#d4ebdc}
+.pointrules{margin:8px 0 14px}
+.pointrules li{padding:4px 0}
+.checkgrid{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0 10px}
+.photoproof{color:#2e8b57;font-weight:600}
+.mypoints{border:1px solid #f0d58a;background:linear-gradient(#fffaf0,#fff);border-radius:14px;padding:14px 16px;margin:0 0 18px}
+.mypointshead{display:flex;align-items:baseline;gap:8px}
+.mypointshead span{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#8a6510}
+.mypointshead b{font-size:34px;color:#1a3041}
+.mypointshead b.neg{color:#a33c38}
+.mypoints .pointsbar{display:block;width:100%;height:14px;margin:6px 0}
+.mypoints p{margin:6px 0}
+.mypoints details{margin-top:6px}

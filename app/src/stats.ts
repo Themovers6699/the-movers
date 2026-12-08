@@ -49,3 +49,25 @@ export function onTimeTone(r:Pick<StatRow,'on_time_jobs'|'timed_jobs'>):'good'|'
 export function attendanceTone(r:Pick<StatRow,'no_shows'|'called_off'|'left_early'>):'good'|'watch'|'bad'{
  if(r.no_shows>0||r.called_off>=3)return 'bad';if(r.called_off>0||r.left_early>0)return 'watch';return 'good';
 }
+
+// ---- Crew points (owner request 2026-12-08) ----
+export const BONUS_AT=500,BONUS_DOLLARS=25;
+export type PointKind='show_up'|'no_show'|'called_off'|'uniform'|'review'|'no_damage_month'|'adjust'|'bonus_paid';
+/** What each kind is worth and who records it (auto = worked out from jobs and attendance). */
+export const POINT_RULES:{kind:PointKind;label:string;points:number|null;auto:boolean;hint:string}[]=[
+ {kind:'show_up',label:'Showed up to work',points:5,auto:true,hint:'Each day worked on a completed job'},
+ {kind:'uniform',label:'Wore the uniform',points:3,auto:false,hint:'Per day; crew can take a Uniform photo on the job'},
+ {kind:'review',label:'Positive review',points:25,auto:false,hint:'Per job, for each crew member on it'},
+ {kind:'no_damage_month',label:'No damage all month',points:250,auto:false,hint:'Once per month'},
+ {kind:'no_show',label:'No call, no show',points:-50,auto:true,hint:'From attendance'},
+ {kind:'called_off',label:'Called off without approval',points:-25,auto:true,hint:'From attendance; approved days off cost nothing'},
+];
+export const pointLabel=(k:string)=>k==='adjust'?'Adjustment':k==='bonus_paid'?`$${BONUS_DOLLARS} bonus paid`:POINT_RULES.find(r=>r.kind===k)?.label??k;
+/** "+5", "-50". */
+export const signed=(n:number)=>(n>0?'+':n<0?'−':'')+Math.abs(n);
+/** How far along to the next bonus, 0-100 (negative balances show 0, 500+ shows 100). */
+export const bonusProgress=(balance:number)=>Math.max(0,Math.min(100,Math.round(balance/BONUS_AT*100)));
+/** Bonuses waiting to be handed over (more than one if the office hasn't paid out for a while). */
+export const bonusesDue=(balance:number)=>balance>=BONUS_AT?Math.floor(balance/BONUS_AT):0;
+export type PointsRow={user_id:string;display_name:string;role:string;active:boolean;balance:number;earned_this_month:number;bonuses_paid:number;last_bonus:string|null};
+export type PointsEntry={day:string;kind:PointKind;points:number;label:string|null;note:string;entry_id:string|null};

@@ -986,4 +986,47 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261208000000_e
   const id2=await ask(sb,plus(1),plus(1));await asUser(owner,'select public.decide_time_off($1,$2,false,$3)',[company,id2,'Busy day']);
   assert.equal((await db.query('select status,decision_note from public.time_off_requests where id=$1',[id2])).rows[0].decision_note,'Busy day')});
 }
+
+// Crew points (owner request 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261208010000_crew_points.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261208010000_crew_points.sql',import.meta.url),'utf8'));
+{
+ const sa=uuid(1100),sb=uuid(1101),jA=uuid(1110);
+ await db.exec(`UPDATE public.companies SET points_start='2026-01-01' WHERE id='${company}'`);
+ const bal=async u=>(await asUser(owner,'select balance from public.crew_points($1) where user_id=$2',[company,u])).rows[0].balance;
+ const award=(u,who,kind,day,job=null,note='',amount=null)=>asUser(u,'select public.award_points($1,$2::uuid[],$3,$4,$5,$6,$7) n',[company,who,kind,day,job,note,amount]).then(r=>r.rows[0].n);
+ const due=async()=>(await asUser(owner,'select public.nav_badges($1) b',[company])).rows[0].b.bonus_due;
+ await test('Points: +5 a day worked, -50 no-show, -25 call-off (not on approved time off), counted from the start date',async()=>{
+  assert.equal(await bal(sa),-65,'two days worked, one no-show, one call-off');assert.equal(await bal(sb),-20);
+  await db.exec(`INSERT INTO public.time_off_requests(id,company_id,user_id,start_date,end_date,status) VALUES('${uuid(1120)}','${company}','${sb}','2026-03-14','2026-03-16','approved')`);
+  assert.equal(await bal(sb),5,'call-off on an approved day off costs nothing');
+  await db.exec(`DELETE FROM public.time_off_requests WHERE id='${uuid(1120)}'`);
+  await db.exec(`UPDATE public.companies SET points_start='2026-03-11' WHERE id='${company}'`);assert.equal(await bal(sb),-25,'days before the start date do not count');
+  await db.exec(`UPDATE public.companies SET points_start='2026-01-01' WHERE id='${company}'`)});
+ await test('Points: office adds uniform / review / no-damage month once each; adjustments need a note; crew cannot add',async()=>{
+  assert.equal(await award(owner,[sa,sb],'uniform','2026-03-10'),2);assert.equal(await award(owner,[sa],'uniform','2026-03-10'),0,'uniform once a day');
+  assert.equal(await award(owner,[sa,sb],'review',null,jA),2);assert.equal(await award(owner,[sa],'review',null,jA),0,'review once per job');
+  assert.equal(await award(owner,[sa],'no_damage_month','2026-03-20'),1);assert.equal(await award(owner,[sa],'no_damage_month','2026-03-02'),0,'once a month');
+  assert.equal((await db.query(`select day from public.point_awards where kind='no_damage_month'`)).rows[0].day.toISOString().slice(0,10),'2026-03-01');
+  await assert.rejects(award(lead,[sa],'uniform','2026-03-11'),/Only the office/);
+  await assert.rejects(award(owner,[sa],'uniform','2030-01-01'),/today or earlier/);
+  await assert.rejects(award(owner,[sa],'adjust','2026-03-20',null,'',100),/note/);
+  await assert.rejects(award(owner,[sa],'bonus_paid','2026-03-20'),/Unknown/);
+  assert.equal(await bal(sa),-65+3+25+250);assert.equal(await bal(sb),-20+3+25)});
+ await test('Points: 500 makes a $25 bonus due (badge); office marks it paid and 500 comes off; crew see only their own',async()=>{
+  const before=await due();
+  await award(owner,[sa],'adjust','2026-03-20',null,'Helped on a Sunday',300);assert.equal(await bal(sa),513);assert.equal(await due(),before+1);
+  await assert.rejects(asUser(owner,'select public.pay_points_bonus($1,$2)',[company,sb]),/bonus is at 500/);
+  await assert.rejects(asUser(sa,'select public.pay_points_bonus($1,$2)',[company,sa]),/Only the office/);
+  assert.equal((await asUser(owner,'select public.pay_points_bonus($1,$2) left',[company,sa])).rows[0].left,13);assert.equal(await due(),before);
+  await assert.rejects(asUser(owner,'select public.pay_points_bonus($1,$2)',[company,sa]),/bonus is at 500/,'cannot pay twice');
+  const me=(await asUser(sa,'select * from public.my_points($1)',[company])).rows;assert.deepEqual(me.map(r=>[r.user_id,r.balance,r.bonuses_paid]),[[sa,13,1]]);
+  await assert.rejects(asUser(sa,'select * from public.crew_points($1)',[company]),/Not allowed/);
+  await assert.rejects(asUser(sa,'select * from public.points_history($1,$2)',[company,sb]),/Not allowed/);
+  const h=(await asUser(sa,'select * from public.points_history($1,$2)',[company,sa])).rows;assert.ok(h.some(r=>r.kind==='bonus_paid'&&r.points===-500&&r.entry_id));
+  assert.equal((await asUser(sb,'select count(*)::int n from public.point_awards')).rows[0].n,2,'crew see only their own entries');
+  const adj=h.find(r=>r.kind==='adjust').entry_id;
+  await assert.rejects(asUser(sa,'select public.delete_points($1,$2)',[company,adj]),/Only the office/);
+  await asUser(owner,'select public.delete_points($1,$2)',[company,adj]);assert.equal(await bal(sa),-287)});
+}
 console.log(checks.length+' database checks passed');await db.close();

@@ -256,7 +256,7 @@ function Payment({d,busy,run,companyId}:{d:Detail;busy:boolean;companyId:string;
     {method==='card'&&<label className="checkline"><input type="checkbox" checked={fee} onChange={e=>setFee(e.target.checked)}/> Add 3% card fee ({money(Number.isNaN(cents)?0:cardFee(cents))})</label>}
     {method==='card'&&<div className="squarecharge">
      <button type="button" className="primary bigbtn" disabled={busy||charging||Number.isNaN(cents)||cents<=0||cents>bal||Number.isNaN(tipC)} onClick={()=>chargeInSquare(cents,feeC,tipC||0)}>{charging?'Opening Square…':`Charge ${money(charge)} in Square`}</button>
-     <p className="muted">Opens the Square app with this amount. After the card goes through, Square brings you back and the payment is recorded on the job by itself.</p>
+     <p className="muted">Opens the Square app with this amount. After the card goes through, Square brings you back in a few seconds and the payment is recorded on the job by itself. If Square stays on its screen, tap New Sale. Don’t record it by hand: it shows on the job within a couple of minutes either way.</p>
      {chargeError&&<p className="error" role="alert">{chargeError}</p>}
      <p className="muted"><b>Already charged in Square another way?</b> Record it with the button below.</p></div>}
     <p className="chargebox">{method==='card'?'Charge the card':'Collect'}: <b>{money(charge)}</b></p>

@@ -10,7 +10,7 @@ test('iPhone link opens the Square app with the exact amount, our callback and t
  assert.deepEqual(d.amount_money,{amount:10300,currency_code:'USD'});assert.equal(d.client_id,'sq0idp-abc');assert.equal(d.callback_url,start.callback_url);
  assert.equal(d.state,start.state);assert.equal(d.version,'1.3');assert.equal(d.notes,start.note);assert.deepEqual(d.options.supported_tender_types,['CREDIT_CARD','CARD_ON_FILE','SQUARE_GIFT_CARD'])});
 test('Android link: Square intent with amount in cents, callback, code, and a Play Store fallback',()=>{
- const l=squareAppLink('android',start);assert.ok(l.startsWith('intent:#Intent;action=com.squareup.pos.action.CHARGE;package=com.squareup;'));assert.ok(l.endsWith(';end'));
+ const l=squareAppLink('android',start);assert.ok(l.startsWith('intent:#Intent;action=com.squareup.pos.action.CHARGE;package=com.squareup;'));assert.ok(l.endsWith(';end'));assert.ok(l.includes(';l.com.squareup.pos.AUTO_RETURN_TIMEOUT_MS=4000;'),'Android comes back by itself');
  for(const p of ['i.com.squareup.pos.TOTAL_AMOUNT=10300','S.com.squareup.pos.CLIENT_ID=sq0idp-abc','S.com.squareup.pos.CURRENCY_CODE=USD','S.com.squareup.pos.API_VERSION=v2.0',
   'S.com.squareup.pos.WEB_CALLBACK_URI='+encodeURIComponent(start.callback_url),'S.com.squareup.pos.REQUEST_METADATA='+encodeURIComponent(start.state)])assert.ok(l.includes(p),p)});
 test('Square\'s answer is read on both phones; cancel and sign-in problems are explained; junk is ignored',()=>{

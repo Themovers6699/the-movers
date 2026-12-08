@@ -18,6 +18,7 @@ export default function EmployeeStats({companyId,timezone='America/Chicago',onCh
  const [rows,setRows]=useState<StatRow[]>([]),[requests,setRequests]=useState<Request[]>([]),[events,setEvents]=useState<Event[]>([]),[members,setMembers]=useState<Member[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(''),[rev,setRev]=useState(0);
  const [open,setOpen]=useState(''),[jobs,setJobs]=useState<StatJob[]|null>(null),[notes,setNotes]=useState<Record<string,string>>({});
+ const [edit,setEdit]=useState<{id:string;kind:AttendanceKind;note:string;day:string;onJob:boolean}|null>(null);
  const [form,setForm]=useState({user_id:'',kind:'called_off' as AttendanceKind,day:rs.today,note:''}),[showForm,setShowForm]=useState(false);
 
  useEffect(()=>{let live=true;setLoading(true);setError('');
@@ -45,6 +46,8 @@ export default function EmployeeStats({companyId,timezone='America/Chicago',onCh
  async function record(e:React.FormEvent){e.preventDefault();if(!form.user_id){setError('Choose the person.');return}
   await run('record',()=>supabase.rpc('record_attendance',{target_company:companyId,target_user:form.user_id,kind:form.kind,day:form.day,target_job:null,note:form.note}),`${attendanceLabel(form.kind)} recorded for ${nameOf(form.user_id)}.`);
   setForm(f=>({...f,note:''}))}
+ async function saveEdit(e:React.FormEvent){e.preventDefault();if(!edit)return;const x=edit;
+  await run('edit',()=>supabase.rpc('update_attendance',{target_company:companyId,target_id:x.id,kind:x.kind,note:x.note,day:x.onJob?null:x.day}),'Attendance record updated.');setEdit(null)}
  const removeEvent=(ev:Event)=>{if(!window.confirm(`Remove this ${attendanceLabel(ev.kind).toLowerCase()} record for ${nameOf(ev.user_id)}?${ev.job_id?' It does not put them back on the job; do that on the job page if needed.':''}`))return;
   run(ev.id,()=>supabase.rpc('delete_attendance',{target_company:companyId,target_id:ev.id}),'Record removed.')};
 
@@ -88,7 +91,14 @@ export default function EmployeeStats({companyId,timezone='America/Chicago',onCh
       <td>{r.days_off||0}</td></tr>
      {isOpen&&<tr className="detailrow"><td colSpan={9}><div className="statdetail">
       <div><h4>Attendance</h4>{mine.length?<ul className="plainlist">{mine.map(ev=><li key={ev.id}><span className={'badge '+(ev.kind==='no_show'?'badge-off':'badge-pending')}>{attendanceLabel(ev.kind)}</span> {shortDate(ev.day)}{ev.job_label?` · ${ev.job_label}`:''}{ev.note?<small className="muted"> · {ev.note}</small>:null}
-       <button type="button" className="linkbtn smallbtn" disabled={!!busy} onClick={()=>removeEvent(ev)}>Remove</button></li>)}</ul>:<p className="muted">Nothing recorded in these dates.</p>}</div>
+       <button type="button" className="linkbtn smallbtn" disabled={!!busy} onClick={()=>setEdit({id:ev.id,kind:ev.kind,note:ev.note,day:ev.day,onJob:!!ev.job_id})}>Edit</button>
+       <button type="button" className="linkbtn smallbtn" disabled={!!busy} onClick={()=>removeEvent(ev)}>Remove</button>
+       {edit?.id===ev.id&&<form className="settotal" onSubmit={saveEdit}>
+        <select aria-label="What happened" value={edit.kind} onChange={e=>setEdit(x=>x&&({...x,kind:e.target.value as AttendanceKind}))}>{ATTENDANCE.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select>
+        {!edit.onJob&&<input aria-label="Date" type="date" required value={edit.day} onChange={e=>setEdit(x=>x&&({...x,day:e.target.value}))}/>}
+        <input aria-label="Note" maxLength={500} value={edit.note} placeholder="Note" onChange={e=>setEdit(x=>x&&({...x,note:e.target.value}))}/>
+        <button className="secondary" disabled={busy==='edit'}>{busy==='edit'?'Saving…':'Save'}</button><button type="button" className="linkbtn" onClick={()=>setEdit(null)}>Cancel</button>
+        {edit.onJob&&<small className="muted">Changing the type doesn't change the job's crew.</small>}</form>}</li>)}</ul>:<p className="muted">Nothing recorded in these dates.</p>}</div>
       <div><h4>Jobs ({r.jobs_worked})</h4>{jobs===null?<p>Loading…</p>:jobs.length?<ul className="plainlist">{jobs.map(j=><li key={j.job_id}>{shortDate(j.move_date)} · {j.customer_name}
         {' '}{j.on_time===null?<small className="muted">no start time</small>:<span className={'badge '+(j.on_time?'badge-on':'badge-off')}>{j.on_time?'On time':'Late'} {time(j.started_at,timezone)}</span>}
         {j.complaint&&<span className="badge badge-off">Complaint</span>}{j.damage_note&&<small className="muted"> · Note: {j.damage_note}</small>}</li>)}</ul>:<p className="muted">No completed jobs in these dates.</p>}</div>

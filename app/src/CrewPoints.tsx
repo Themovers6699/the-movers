@@ -15,12 +15,13 @@ export function PointsBar({balance}:{balance:number}){
 }
 
 /** One person's point history list (office can remove what the office added). */
-export function PointsHistory({entries,onRemove,busy}:{entries:PointsEntry[];onRemove?:(e:PointsEntry)=>void;busy?:boolean}){
+export function PointsHistory({entries,onRemove,onFix,busy}:{entries:PointsEntry[];onRemove?:(e:PointsEntry)=>void;onFix?:(e:PointsEntry)=>void;busy?:boolean}){
  if(!entries.length)return <p className="muted">No points yet.</p>;
- return <ul className="plainlist pointslist">{entries.map((e,i)=><li key={e.entry_id??`${e.kind}${e.day}${i}`}>
+ return <ul className="plainlist pointslist">{entries.map((e,i)=><li key={e.entry_id??e.auto_key??`${e.kind}${e.day}${i}`} className={e.fixed?'fixed':''}>
   <span className={'pts '+(e.points>0?'pts-plus':'pts-minus')}>{signed(e.points)}</span>
-  <span><b>{pointLabel(e.kind)}</b> · {shortDate(e.day)}{e.label?` · ${e.label}`:''}{e.note&&e.kind!=='bonus_paid'?<small className="muted"> · {e.note}</small>:null}</span>
-  {onRemove&&e.entry_id&&<button type="button" className="linkbtn smallbtn" disabled={busy} onClick={()=>onRemove(e)}>Remove</button>}
+  <span><b>{e.is_fix?'Correction':pointLabel(e.kind)}</b> · {shortDate(e.day)}{e.label?` · ${e.label}`:''}{e.note&&e.kind!=='bonus_paid'?<small className="muted"> · {e.note}</small>:null}{e.fixed&&<small className="badge badge-done">corrected</small>}</span>
+  {onFix&&e.auto_key&&!e.fixed&&<button type="button" className="linkbtn smallbtn" disabled={busy} onClick={()=>onFix(e)}>Correct</button>}
+  {onRemove&&e.entry_id&&<button type="button" className="linkbtn smallbtn" disabled={busy} onClick={()=>onRemove(e)}>{e.is_fix?'Undo':'Remove'}</button>}
  </li>)}</ul>;
 }
 
@@ -28,7 +29,7 @@ export function PointsHistory({entries,onRemove,busy}:{entries:PointsEntry[];onR
 export default function CrewPoints({companyId,timezone='America/Chicago',onChanged}:{companyId:string;timezone?:string;onChanged?:()=>void}){
  const today=todayIn(timezone);
  const [rows,setRows]=useState<PointsRow[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(''),[rev,setRev]=useState(0);
- const [open,setOpen]=useState(''),[history,setHistory]=useState<PointsEntry[]|null>(null);
+ const [open,setOpen]=useState(''),[history,setHistory]=useState<PointsEntry[]|null>(null),[setTo,setSetTo]=useState({total:'',note:''});
  const [form,setForm]=useState({who:[] as string[],kind:'uniform' as AddKind,day:today,month:today.slice(0,7),amount:'',note:''}),[showForm,setShowForm]=useState(false);
  useEffect(()=>{let live=true;setLoading(true);setError('');
   Promise.resolve(supabase.rpc('crew_points',{target_company:companyId})).then(r=>{if(!live)return;if(r.error)setError(errorText(r.error,'Could not load points.'));else setRows((r.data??[]) as PointsRow[])}).finally(()=>{if(live)setLoading(false)});
@@ -43,7 +44,12 @@ export default function CrewPoints({companyId,timezone='America/Chicago',onChang
  const name=(id:string)=>rows.find(r=>r.user_id===id)?.display_name??'Former staff';
  const pay=(r:PointsRow)=>{if(!window.confirm(`Mark the $${BONUS_DOLLARS} bonus as paid to ${r.display_name}? ${BONUS_AT} points come off (${r.balance} → ${r.balance-BONUS_AT}).`))return;
   run(r.user_id,()=>supabase.rpc('pay_points_bonus',{target_company:companyId,target_user:r.user_id}),left=>`Bonus marked paid for ${r.display_name}. They now have ${left} points.`)};
- const remove=(e:PointsEntry)=>{if(!window.confirm(`Remove "${pointLabel(e.kind)}" (${signed(e.points)}) from ${name(open)}?`))return;
+ const fixLine=(e:PointsEntry)=>{const why=window.prompt(`Cancel "${pointLabel(e.kind)}" (${signed(e.points)}) on ${shortDate(e.day)} for ${name(open)}? The line stays in the history, marked corrected.\n\nReason (optional):`,'');if(why===null)return;
+  run('fix'+e.auto_key,()=>supabase.rpc('fix_auto_points',{target_company:companyId,target_user:open,line_key:e.auto_key,note:why}),b=>`Corrected. ${name(open)} now has ${b} points.`)};
+ async function setTotal(ev:React.FormEvent){ev.preventDefault();const n=Number(setTo.total);if(!setTo.total||!Number.isInteger(n)){setError('Enter a whole number of points.');return}
+  if(!window.confirm(`Set ${name(open)}'s points to ${n}?`))return;
+  if(await run('set',()=>supabase.rpc('set_points_total',{target_company:companyId,target_user:open,new_total:n,note:setTo.note}),()=>`${name(open)} now has ${n} points.`))setSetTo({total:'',note:''})}
+ const remove=(e:PointsEntry)=>{if(!window.confirm(e.is_fix?`Undo this correction (${signed(e.points)}) for ${name(open)}?`:`Remove "${pointLabel(e.kind)}" (${signed(e.points)}) from ${name(open)}?`))return;
   run(e.entry_id!,()=>supabase.rpc('delete_points',{target_company:companyId,target_id:e.entry_id}),()=>'Removed.')};
  async function add(ev:React.FormEvent){ev.preventDefault();if(!form.who.length){setError('Choose at least one person.');return}
   const day=form.kind==='no_damage_month'?form.month+'-01':form.day;
@@ -67,13 +73,20 @@ export default function CrewPoints({companyId,timezone='America/Chicago',onChang
   {loading?<p>Loading…</p>:!rows.length?<div className="empty"><h3>No crew yet.</h3><p>Add crew under Staff.</p></div>:
   <div className="tablewrap"><table className="statstable"><thead><tr><th>Name</th><th>Points</th><th>Toward ${BONUS_DOLLARS}</th><th>This month</th><th>Bonuses paid</th></tr></thead><tbody>
    {rows.map(r=>{const isOpen=open===r.user_id;return <Fragment key={r.user_id}>
-    <tr className={'clickrow'+(isOpen?' open':'')} onClick={()=>setOpen(isOpen?'':r.user_id)}>
+    <tr className={'clickrow'+(isOpen?' open':'')} onClick={()=>{setOpen(isOpen?'':r.user_id);setSetTo({total:'',note:''})}}>
      <td><button type="button" className="linkbtn" aria-expanded={isOpen}>{isOpen?'▾':'▸'} {r.display_name}</button> <small className="muted">· {roleLabel(r.role as Role)}{!r.active?' · inactive':''}</small>{r.balance>=BONUS_AT&&<span className="badge badge-on">Bonus due</span>}</td>
      <td><b className={r.balance<0?'neg':''}>{r.balance}</b></td>
      <td><PointsBar balance={r.balance}/></td>
      <td>{signed(r.earned_this_month)}</td>
      <td>{r.bonuses_paid}{r.last_bonus?<small className="muted"> · last {shortDate(r.last_bonus)}</small>:null}</td></tr>
-    {isOpen&&<tr className="detailrow"><td colSpan={5}>{history===null?<p>Loading…</p>:<PointsHistory entries={history} busy={!!busy} onRemove={remove}/>}</td></tr>}
+    {isOpen&&<tr className="detailrow"><td colSpan={5}>
+     <p className="muted">Something wrong? <b>Correct</b> cancels an automatic line, <b>Remove</b> takes off points the office added, or set the total below.</p>
+     {history===null?<p>Loading…</p>:<PointsHistory entries={history} busy={!!busy} onRemove={remove} onFix={fixLine}/>}
+     <form className="settotal" onSubmit={setTotal}><b>Set points to</b>
+      <input aria-label="New points total" type="number" step={1} min={-5000} max={5000} required value={setTo.total} onChange={e=>setSetTo(x=>({...x,total:e.target.value}))} placeholder={String(r.balance)}/>
+      <input aria-label="Reason" required maxLength={250} value={setTo.note} onChange={e=>setSetTo(x=>({...x,note:e.target.value}))} placeholder="Reason, e.g. counted wrong"/>
+      <button className="secondary" disabled={busy==='set'}>{busy==='set'?'Saving…':'Save'}</button></form>
+    </td></tr>}
    </Fragment>})}
   </tbody></table></div>}
 

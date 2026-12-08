@@ -617,3 +617,10 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .mypoints .pointsbar{display:block;width:100%;height:14px;margin:6px 0}
 .mypoints p{margin:6px 0}
 .mypoints details{margin-top:6px}
+/* Corrections (owner 2026-12-08) */
+.pointslist li.fixed>span:nth-child(2){text-decoration:line-through;text-decoration-color:#9aa9b4;color:#778995}
+.pointslist li.fixed .badge{text-decoration:none;margin-left:6px}
+.settotal{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px;padding:10px 12px;border:1px solid #e6eaee;border-radius:10px;background:#fafbfc}
+.settotal input[type=number]{width:110px}
+.settotal input:not([type]){flex:1;min-width:180px}
+.settotal small{flex-basis:100%}

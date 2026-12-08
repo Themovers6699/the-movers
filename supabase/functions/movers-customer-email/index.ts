@@ -362,9 +362,23 @@ ${P('Questions about your move or your bill? Just reply to this email or call us
  return {subject,html,text};
 }
 
+type PayInfo={status:string;bill:{balance_cents:number;paid_cents:number;deposit_paid_cents:number;subtotal_cents:number}|null};
+const usd=(c:number)=>'$'+(Number(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+/** Why a receipt cannot be sent yet, or '' when the job is completed and paid in full. */
+export function paidInFull(i:PayInfo|null){
+ if(!i||!i.bill)return 'Could not check the payment for this job. Try again.';
+ if(i.status!=='completed')return 'The move is not finished yet, so there is no receipt to send.';
+ if(Number(i.bill.balance_cents)>0)return `Not paid in full: ${usd(i.bill.balance_cents)} is still due. Record the payment or send a Square pay link first.`;
+ if(Number(i.bill.paid_cents)+Number(i.bill.deposit_paid_cents)<=0)return 'No payment is recorded on this job yet.';
+ return '';
+}
+
 async function sendWorkOrder(admin:Admin,resendKey:string,companyId:string,jobId:string,sentBy:string,site:string):Promise<Result>{
  const jr=await admin.from('jobs').select('customer_id,customer_name,move_date').eq('company_id',companyId).eq('id',jobId).single();
  if(jr.error||!jr.data)return {status:404,body:{error:'Job not found'}};
+ // Never a receipt before the money is in (owner 2026-12-07): finished move, something paid, nothing still due.
+ const pay=paidInFull((await admin.rpc('square_job_info',{target_company:companyId,target_job:jobId})).data as PayInfo|null);
+ if(pay)return {status:400,body:{error:pay}};
  const cr=jr.data.customer_id?await admin.from('customers').select('first_name,name,email').eq('company_id',companyId).eq('id',jr.data.customer_id).single():{data:null};
  const to=(cr.data?.email??'').trim();
  if(!to)return {status:400,body:{error:'This customer has no email address.'}};

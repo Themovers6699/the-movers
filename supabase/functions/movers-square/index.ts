@@ -32,7 +32,7 @@ export function square(){
  if(!token||!location||!['sandbox','production'].includes(mode))return null;
  return {token,location,base:mode==='production'?'https://connect.squareup.com':'https://connect.squareupsandbox.com',version:env('SQUARE_VERSION')||'2025-01-23'};
 }
-type Info={company_id:string;job_id:string;status:string;move_date:string;invoice:string;deposit_due_cents:number;bill:{balance_cents:number}|null;customer:{name:string;first_name:string;email:string|null;phone:string|null}};
+type Info={books_job?:boolean;company_id:string;job_id:string;status:string;move_date:string;invoice:string;deposit_due_cents:number;bill:{balance_cents:number}|null;customer:{name:string;first_name:string;email:string|null;phone:string|null}};
 type Admin=ReturnType<typeof createClient>;
 type Result={status:number;body:Record<string,unknown>};
 
@@ -42,12 +42,13 @@ export function linkTitle(kind:string,info:Info){
 }
 
 /** Create (or reuse an open, unpaid link for the same amount) and return Square's page address. */
-async function payLink(admin:Admin,info:Info,kind:'deposit'|'balance'|'custom',amount:number,fee:number,createdBy:string|null,redirect:string):Promise<Result>{
+/** booksJob: a "Reserve My Spot" deposit; paying it books the estimate (record_square_payment). */
+async function payLink(admin:Admin,info:Info,kind:'deposit'|'balance'|'custom',amount:number,fee:number,createdBy:string|null,redirect:string,booksJob=false):Promise<Result>{
  const sq=square();if(!sq)return {status:503,body:{error:'Card payments are not set up yet (Square settings are missing).'}};
- const open=await admin.from('square_pay_links').select('id,url').eq('company_id',info.company_id).eq('job_id',info.job_id).eq('kind',kind).eq('status','open').eq('amount_cents',amount).eq('card_fee_cents',fee);
+ const open=await admin.from('square_pay_links').select('id,url').eq('company_id',info.company_id).eq('job_id',info.job_id).eq('kind',kind).eq('status','open').eq('amount_cents',amount).eq('card_fee_cents',fee).eq('books_job',booksJob);
  const reuse=((open.data??[]) as {id:string;url:string}[])[0];
  if(reuse)return {status:200,body:{ok:true,id:reuse.id,url:reuse.url,amount_cents:amount,card_fee_cents:fee,total_cents:amount+fee,reused:true}};
- const ins=await admin.from('square_pay_links').insert({company_id:info.company_id,job_id:info.job_id,kind,amount_cents:amount,card_fee_cents:fee,created_by:createdBy}).select('id').single();
+ const ins=await admin.from('square_pay_links').insert({company_id:info.company_id,job_id:info.job_id,kind,amount_cents:amount,card_fee_cents:fee,created_by:createdBy,books_job:booksJob}).select('id').single();
  if(ins.error||!ins.data)return {status:500,body:{error:'Could not start the payment. Try again.'}};
  const id=ins.data.id as string;
  const phone=info.customer.phone&&/^\+1[2-9][0-9]{9}$/.test(info.customer.phone)?info.customer.phone:undefined;
@@ -121,7 +122,7 @@ export async function handler(req:Request){
   const admin=createClient(url,secretKey,{auth:{persistSession:false,autoRefreshToken:false}});
   const site=origin+'/';
 
-  // Customer: deposit from the Written Proposal page.
+  // Customer: deposit from the Written Proposal page, or from a "Reserve My Spot" estimate (books the job when paid).
   if(data.mode==='deposit_info'||data.mode==='deposit_pay'){
    const token=String(data.token??'');if(!/^[A-Za-z0-9_-]{32,100}$/.test(token))return reply({error:'This link is not valid.'},400);
    const r=await admin.rpc('square_proposal_job',{token});
@@ -130,7 +131,7 @@ export async function handler(req:Request){
    const due=Number(info.deposit_due_cents)||0;
    if(data.mode==='deposit_info')return reply({enabled:!!square()&&due>=100,due_cents:due});
    if(due<100)return reply({error:'Your deposit is already paid. Thank you!'},400);
-   const p=await payLink(admin,info,'deposit',due,0,null,site+'?agree='+encodeURIComponent(token)+'&paid=1');
+   const p=await payLink(admin,info,'deposit',due,0,null,site+'?agree='+encodeURIComponent(token)+'&paid=1',info.books_job===true);
    return reply(p.body,p.status);
   }
 

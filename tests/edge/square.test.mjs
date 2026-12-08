@@ -8,10 +8,10 @@ const co='00000000-0000-4000-8000-000000000001',jobId='00000000-0000-4000-8000-0
 let s;
 const baseInfo=()=>({company_id:co,job_id:jobId,status:'booked',move_date:'2027-01-05',invoice:'ABCD1234',deposit_due_cents:5000,bill:{balance_cents:41250},customer:{name:'Iris Faulk',first_name:'Iris',email:'iris@example.test',phone:'+14695550101'}});
 beforeEach(()=>{s={role:'owner',active:true,info:baseInfo(),proposal:true,links:[],inserted:[],updates:[],rpcs:[],square:[],squareFail:false,emails:[],logged:[],openLinks:[],link:null,rpcError:false,rpcResult:null,order:null}});
-const builder=table=>{const st={op:'select',row:null,f:{}};const b={select(){return b},eq(k,v){st.f[k]=v;return b},
+const builder=table=>{const st={op:'select',row:null,f:{}};const b={select(){return b},eq(k,v){st.f[k]=v;return b},in(){return b},
  insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},
  single:async()=>{if(st.op==='insert'){if(table==='square_pay_links'){s.inserted.push(st.row);return {data:{id:'00000000-0000-4000-8000-0000000000aa'},error:null}}s.logged.push(st.row);return {data:null,error:null}}
-  if(table==='company_members')return {data:{role:s.role,active:s.active},error:null};if(table==='square_pay_links')return s.link?{data:s.link,error:null}:{data:null,error:{message:'none'}};return {data:null,error:null}},
+  if(table==='company_members')return {data:{role:s.role,active:s.active},error:null};if(table==='jobs')return s.job?{data:s.job,error:null}:{data:null,error:{message:'none'}};if(table==='square_pay_links')return s.link?{data:s.link,error:null}:{data:null,error:{message:'none'}};return {data:null,error:null}},
  then(res,rej){let out;if(st.op==='update'){s.updates.push({table,row:st.row,f:st.f});out={error:null}}else if(st.op==='insert'){s.logged.push({table,...st.row});out={error:null}}else out={data:table==='square_pay_links'?s.openLinks:[],error:null};return Promise.resolve(out).then(res,rej)}};return b};
 globalThis.__sq=()=>({auth:{getUser:async()=>({data:{user:{id:'office-user'}},error:null})},from:builder,
  rpc:async(name,args)=>{s.rpcs.push([name,args]);if(s.rpcError)return {data:null,error:{message:'db down'}};if(s.rpcResult?.[name])return s.rpcResult[name];if(name==='square_proposal_job')return {data:s.proposal?s.info:null,error:null};if(name==='square_job_info')return {data:s.info,error:null};if(name==='record_square_payment')return {data:'payment',error:null};return {data:null,error:{message:'unexpected'}}}});
@@ -108,3 +108,23 @@ test('Webhook: a crew charge (note MV-<charge>) is recorded from Square\'s notic
  assert.equal((await post(body)).status,200);
  assert.deepEqual(s.rpcs.at(-1),['record_pos_payment',{p_charge:'00000000-0000-4000-8000-0000000000cc',p_order_id:'ORD9',p_payment_id:'PAY9',p_paid_cents:10300,p_square_tip_cents:500}]);
  const n=s.rpcs.length;await post(event());assert.equal(s.rpcs.length,n+1,'pay-link payments do not touch crew charges')});
+
+// ---- Reserve My Spot (owner request 2026-12-08)
+test('Reserve My Spot: the deposit link from a reservation is marked to book the job; other deposit links are not',async()=>{
+ s.info={...baseInfo(),status:'estimate',books_job:true};
+ const r=await call({mode:'deposit_pay',token:TOKEN});assert.equal(r.status,200);assert.equal(s.inserted[0].books_job,true);
+ s.info=baseInfo();s.inserted=[];await call({mode:'deposit_pay',token:TOKEN});assert.equal(s.inserted[0].books_job,false,'Written Proposal deposit: unchanged')});
+test('Reserve My Spot: when the deposit books the job the office gets an email; a plain deposit sends nothing',async()=>{
+ env.OFFICE_EMAIL='office@example.test';
+ s.link={company_id:co,job_id:jobId};s.job={customer_name:'Iris Faulk',move_date:'2027-01-05',arrival_time:'08:00:00',arrival_window_end:'10:00:00',crew_size:2};
+ s.rpcResult={record_square_payment:{data:'deposit',error:null}};assert.equal((await post(event())).status,200);assert.equal(s.emails.length,0);
+ s.rpcResult={record_square_payment:{data:'booked_online',error:null}};assert.equal((await post(event())).status,200);
+ const m=s.emails[0];assert.deepEqual(m.to,['office@example.test']);assert.equal(m.subject,'Booked online: Iris Faulk, Tuesday, January 5, 2027');
+ assert.ok(m.text.includes('paid the $424.88 deposit, so the job is now booked'));assert.match(m.text,/8 AM - 10 AM, 2 movers/);
+ s.emails=[];s.job=null;assert.equal((await post(event())).status,200,'an email problem never fails the webhook');assert.equal(s.emails.length,0);
+ delete env.OFFICE_EMAIL});
+test('Reserve My Spot: the office email warns when the day already has other jobs',()=>{
+ const j={customer_name:'A & B',move_date:'2027-01-05',arrival_time:null,arrival_window_end:null,crew_size:3};
+ assert.match(hook.bookedOnlineEmail(j,5000,3,'https://app.example').text,/That day now has 3 booked jobs/);
+ assert.match(hook.bookedOnlineEmail(j,5000,1,'https://app.example').text,/No other jobs are booked that day/);
+ assert.match(hook.bookedOnlineEmail(j,5000,1,'https://app.example').html,/A &amp; B/,'names are escaped')});

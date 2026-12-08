@@ -210,3 +210,19 @@ test('Work order email is refused unless the move is finished and paid in full',
  s.payInfo=bill({deposit_paid_cents:43000});assert.equal((await workOrder()).status,200,'paid entirely by the deposit counts');
  s.payInfo=bill({paid_cents:38000,deposit_paid_cents:5000});assert.equal((await workOrder()).status,200);
  assert.equal(fn.paidInFull(null),'Could not check the payment for this job. Try again.')});
+
+// ---- Reserve My Spot (owner request 2026-12-08)
+test('Reserve My Spot: estimates get the button when card payments are set up, a deposit is due and the date is ahead',async()=>{
+ Object.assign(env,{SQUARE_ACCESS_TOKEN:'EAAA-test-only',SQUARE_LOCATION_ID:'LOC123'});
+ try{
+  s.job.status='estimate';s.job.move_date='2099-06-01';
+  assert.equal((await call({reason:'manual'})).status,200);const m=s.sends[0].body;
+  assert.equal(m.subject,'Moving Estimate from The Movers');assert.ok(m.html.includes('Reserve My Spot'));assert.ok(m.html.includes('booked as soon as the deposit is paid'));
+  assert.ok(!m.html.includes('JEWELRY'),'the email stays short');assert.equal(m.attachments,undefined);
+  const link=m.html.match(/href="([^"]+?agree=([A-Za-z0-9_-]+))"/);assert.ok(link&&link[1].startsWith(SITE+'/?agree='));assert.ok(m.text.includes(link[1]));
+  const row=rows('job_proposals')[0];assert.equal(row.token_hash,sha(link[2]));assert.equal(row.content.kind,'estimate');
+  assert.equal(row.content.terms[0],'Please remove any **JEWELRY**.','the page shows the terms they agree to');
+  s.sends=[];s.inserted={};s.job.move_date='2020-01-01';await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('Reserve My Spot'),'date passed: no button');
+  s.sends=[];s.job.move_date='2099-06-01';s.job.deposit_required_cents=0;await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('Reserve My Spot'),'no deposit: no button');
+  s.sends=[];s.job.deposit_required_cents=5000;delete env.SQUARE_LOCATION_ID;await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('Reserve My Spot'),'card payments not set up: no button');
+ }finally{delete env.SQUARE_ACCESS_TOKEN;delete env.SQUARE_LOCATION_ID}});

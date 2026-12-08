@@ -1,7 +1,8 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 
 // Customer emails, in the owner's own format (owner's sample 2026-11-27):
-//  * estimate  -> short "Moving Estimate": banner, name, date/window, addresses, pricing, signature.
+//  * estimate  -> short "Moving Estimate": banner, name, date/window, addresses, pricing, signature, and (when card
+//                 payments are set up) a "Reserve My Spot" button: agree to the terms + pay the deposit = booked.
 //  * booked    -> full "Written Proposal": the same plus the *** terms (company_settings.proposal_terms), an
 //                 "I agree" link, and two PDFs attached (TxDMV Rights & Responsibilities, Limitation of Liability). A copy of exactly what was
 //                 sent is kept in job_proposals so the customer's agreement can be proven later.
@@ -194,6 +195,12 @@ export const PROPOSAL_PDFS=[
 export const ADDRESS='7700 Windrose Ave #G300, Plano, TX 75024';
 const office=()=>env('OFFICE_EMAIL')||env('CUSTOMER_REPLY_TO')||'move@themoverz.com';
 
+/** "Reserve My Spot" (owner 2026-12-08): estimates get the button when card payments are set up, a deposit is due and
+ *  the date is ahead. The link opens the agreement page; paying the deposit there books the job. */
+export function canReserve(job:Pick<Job,'deposit_required_cents'|'move_date'>,today:string){
+ return !!env('SQUARE_ACCESS_TOKEN')&&!!env('SQUARE_LOCATION_ID')&&Number(job.deposit_required_cents??0)>=100&&job.move_date.slice(0,10)>=today}
+const chicagoToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const termLines=(terms:string)=>terms.replace(/\r/g,'').split('\n').map(t=>t.trim());
 /** The email body as paragraphs with **bold** marks (the proposal's copy is also shown on the agreement page). */
 export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Line[],terms:string,updated:boolean,firstName=''):Content{
  const p:string[]=[];
@@ -251,7 +258,10 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   body=c.paragraphs.map(x=>P(rich(x))).join('\n')+list+P('The checklist is also attached as a PDF you can print or save.','font-size:14px;color:#555555;')+P('Questions, or has anything changed? Just reply to this email or call us at <b>469-200-6699</b>. See you soon!');
  }else{
   const termsHtml=c.terms.length?`<div style="margin:4px 0 18px 0;font-size:14px;line-height:1.55;">${c.terms.map(t=>t?`<div><b>***</b> ${rich(t)}</div>`:'<div style="height:18px"></div>').join('')}</div>`:'';
-  const agree=agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
+  const agree=agreeUrl&&c.kind==='estimate'?button(agreeUrl,'Reserve My Spot','#dba931','#1a3041')
+   +P('Ready to book? Click <b>Reserve My Spot</b>, agree to our terms and pay your deposit by card. <b>Your move is booked as soon as the deposit is paid.</b>')
+   +P('Questions first? Just reply to this email or call <b>469-200-6699</b>.','font-size:14px;color:#555555;')
+   :agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
    +P('On the next page you can also choose to get <b>text reminders</b> about your move (optional).','font-size:14px;color:#555555;')
    :P('Ready to book, or have questions? Just reply to this email or call <b>469-200-6699</b>.');
   body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree;
@@ -262,7 +272,10 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   :c.kind==='review'
   ?[...c.paragraphs.slice(0,2),'','Questions or concerns regarding your move? Please tell us first. We read every message and will do our best to make it right. Message us directly:',problemUrl??'','(or call 469-200-6699, or reply to this email)','',c.paragraphs[2]??'',...REVIEW_LINKS.map(([n,u])=>`Review us on ${n}: ${u}`)].map(plain)
   :[...c.paragraphs.map(plain),'',...c.terms.map(t=>t?'*** '+plain(t):''),'',
-   agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
+   agreeUrl&&c.kind==='estimate'?`Ready to book? Reserve your spot here: ${agreeUrl}
+Agree to our terms and pay your deposit by card. Your move is booked as soon as the deposit is paid.
+Questions first? Reply to this email or call 469-200-6699.`
+   :agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
  return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains',ADDRESS,'469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
 }
 
@@ -314,6 +327,13 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));agreeUrl=site+'?agree='+token;
   const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content,to_email:to,sent_by:sentBy}).select('id').single();
   if(ins.error||!ins.data)return {status:500,body:{error:'Could not save the proposal. Nothing was sent.'}};
+  proposalId=ins.data.id;
+ }
+ if(kind==='estimate'&&canReserve(job,chicagoToday())){
+  // The page shows the estimate plus the terms the customer agrees to; the email itself stays short.
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));agreeUrl=site+'?agree='+token;
+  const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content:{...content,terms:termLines(setr.data?.proposal_terms??'')},to_email:to,sent_by:sentBy}).select('id').single();
+  if(ins.error||!ins.data)return {status:500,body:{error:'Could not save the reservation link. Nothing was sent.'}};
   proposalId=ins.data.id;
  }
  if(kind==='reminder'){

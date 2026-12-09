@@ -1167,4 +1167,36 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209040000_d
   await assert.rejects(del(owner,jL),/last 7 days/);
   for(const id of [jB,jM,jP,jL])assert.ok(await exists(id))});
 }
+
+// Deleted estimates are kept and can be restored (owner request 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209050000_deleted_estimates.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209050000_deleted_estimates.sql',import.meta.url),'utf8'));
+{
+ const jD=uuid(1300),jR=uuid(1310);
+ const count=async(t,id,col='job_id')=>(await db.query(`select count(*)::int n from public.${t} where ${col}=$1`,[id])).rows[0].n;
+ const list=async who=>(await asUser(who,'select * from public.list_deleted_estimates($1)',[company])).rows;
+ const restore=(who,id)=>asUser(who,'select public.restore_estimate($1,$2)',[company,id]);
+ await test('Deleted estimates: one deleted before this change is recovered from the history with its addresses, and restores',async()=>{
+  const r=(await list(owner)).find(x=>x.job_id===jD);assert.ok(r,'listed under Deleted');assert.equal(r.customer_name,'Delete Me');
+  await restore(owner,jD);
+  assert.equal((await db.query('select status from public.jobs where id=$1',[jD])).rows[0].status,'estimate');
+  assert.equal(await count('job_stops',jD),2,'addresses back');assert.equal(await count('job_proposals',jD),1,'sent link back');
+  assert.ok(!(await list(owner)).some(x=>x.job_id===jD),'no longer under Deleted')});
+ await test('Deleted estimates: deleting keeps a copy; the office restores it exactly; crew cannot see or restore',async()=>{
+  await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents) VALUES
+   ('${jR}','${company}','${customer}','Restore Me','2030-04-01','09:00','3 C','4 D','residential','estimate',3,'hourly',15000,9500,7500,61500);
+   INSERT INTO public.job_stops(company_id,job_id,position,kind,address,unit) VALUES('${company}','${jR}',1,'pickup','3 C','12B'),('${company}','${jR}',2,'dropoff','4 D',null);`);
+  const before=(await db.query('select to_jsonb(j) - \'row_version\' - \'updated_at\' j from public.jobs j where id=$1',[jR])).rows[0].j;
+  await asUser(owner,'select public.delete_estimate($1,$2)',[company,jR]);
+  assert.equal(await count('jobs',jR,'id'),0,'gone from the estimates list, calendars and searches');assert.equal(await count('job_stops',jR),0);
+  const r=(await list(owner)).find(x=>x.job_id===jR);assert.equal(r.customer_name,'Restore Me');assert.equal(Number(r.quoted_total_cents),61500);assert.ok(r.deleted_by_name!==undefined);
+  await assert.rejects(asUser(lead,'select * from public.list_deleted_estimates($1)',[company]),/Office access required/);
+  await assert.rejects(restore(lead,jR),/Office access required/);
+  await restore(owner,jR);
+  const after=(await db.query('select to_jsonb(j) - \'row_version\' - \'updated_at\' j from public.jobs j where id=$1',[jR])).rows[0].j;
+  assert.deepEqual(after,before,'the estimate comes back exactly as it was');
+  assert.deepEqual((await db.query('select position,address,unit from public.job_stops where job_id=$1 order by position',[jR])).rows,[{position:1,address:'3 C',unit:'12B'},{position:2,address:'4 D',unit:null}]);
+  await assert.rejects(restore(owner,jR),/not found/,'restoring twice is refused');
+  await asUser(owner,'select public.delete_estimate($1,$2)',[company,jR]);await restore(owner,jR);assert.equal(await count('jobs',jR,'id'),1,'delete and restore again')});
+}
 console.log(checks.length+' database checks passed');await db.close();

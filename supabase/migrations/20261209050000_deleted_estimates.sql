@@ -62,7 +62,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.square_pay_links WHERE company_id=target_company AND job_id=target_job AND status IN ('creating','open') AND created_at>now()-interval '7 days') THEN
   RAISE EXCEPTION 'The customer opened the card payment page for this estimate in the last 7 days and may still pay, so it cannot be deleted yet.';
  END IF;
- children:=app_private.estimate_tables()[2:];
+ children:=(app_private.estimate_tables())[2:];
  -- Anything else linked to the job (photos, documents, signatures, time, complaints, future tables) keeps it.
  FOR rel IN SELECT c.conrelid::regclass FROM pg_catalog.pg_constraint c
   WHERE c.contype='f' AND c.confrelid='public.jobs'::regclass
@@ -142,7 +142,7 @@ SELECT (a.old_row->>'id')::uuid,a.company_id,(a.old_row->>'customer_id')::uuid,c
    SELECT t, (SELECT coalesce(jsonb_agg(c.old_row),'[]') FROM public.audit_log c
      WHERE c.action='DELETE' AND c.company_id=a.company_id AND c.table_name IN (t,replace(t,'public.',''))
       AND c.old_row->>'job_id'=a.old_row->>'id' AND c.at BETWEEN a.at-interval '1 minute' AND a.at) AS rows
-   FROM unnest(app_private.estimate_tables()[2:]) AS t) k),'{}')
+   FROM unnest((app_private.estimate_tables())[2:]) AS t) k),'{}')
 FROM public.audit_log a
 WHERE a.action='DELETE' AND a.table_name IN ('jobs','public.jobs') AND a.old_row->>'status'='estimate'
  AND a.at>'2026-12-08'::timestamptz

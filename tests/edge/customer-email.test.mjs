@@ -22,7 +22,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
   return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='customer_texts'?(s.otw??[]):table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
-   case 'company_settings':return {data:{proposal_terms:TERMS},error:null};
+   case 'company_settings':return {data:{proposal_terms:TERMS,load_terms:s.loadTerms??''},error:null};
    case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}}
   return {data:null,error:null}};
  const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
@@ -226,3 +226,19 @@ test('Reserve My Spot: estimates get the button when card payments are set up, a
   s.sends=[];s.job.move_date='2099-06-01';s.job.deposit_required_cents=0;await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('Reserve My Spot'),'no deposit: no button');
   s.sends=[];s.job.deposit_required_cents=5000;delete env.SQUARE_LOCATION_ID;await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('Reserve My Spot'),'card payments not set up: no button');
  }finally{delete env.SQUARE_ACCESS_TOKEN;delete env.SQUARE_LOCATION_ID}});
+
+// ---- Load/unload jobs: their own terms and wording (owner request 2026-12-08)
+test('Load/unload jobs: own terms, "Loading Only" in the subject and first lines; other jobs are unchanged',async()=>{
+ s.loadTerms='When **LOADING** a **TRUCK/POD** provided by the customer, bring **ROPE/STRAPS**.';
+ s.job={...baseJob,service_type:'load_only'};
+ assert.equal((await call()).status,200);let m=s.sends.at(-1).body;
+ assert.equal(m.subject,'Written Proposal (Loading Only)');assert.match(m.html,/SERVICE- LOADING ONLY/);assert.match(m.html,/ROPE\/STRAPS/);assert.doesNotMatch(m.html,/JEWELRY/);
+ assert.match(m.html,/This job should be completed/);
+ assert.deepEqual(rows('job_proposals').at(-1).content.terms,[s.loadTerms],'the agreement page keeps the load/unload terms');
+ s.job={...baseJob,service_type:'unload_only',status:'estimate'};
+ assert.equal((await call()).status,200);m=s.sends.at(-1).body;assert.equal(m.subject,'Moving Estimate from The Movers (Unloading Only)');assert.match(m.html,/UNLOADING ONLY/);
+ s.job={...baseJob,service_type:'full_move'};
+ assert.equal((await call()).status,200);m=s.sends.at(-1).body;
+ assert.equal(m.subject,'Written Proposal');assert.match(m.html,/JEWELRY/);assert.doesNotMatch(m.html,/ROPE|SERVICE-/);assert.match(m.html,/This move should be completed/);
+ s.loadTerms='';s.job={...baseJob,service_type:'load_only'};
+ assert.equal((await call()).status,200);assert.match(s.sends.at(-1).body.html,/JEWELRY/,'no load/unload terms saved yet: the regular ones are used')});

@@ -3,7 +3,8 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 // Customer emails, in the owner's own format (owner's sample 2026-11-27):
 //  * estimate  -> short "Moving Estimate": banner, name, date/window, addresses, pricing, signature, and (when card
 //                 payments are set up) a "Reserve My Spot" button: agree to the terms + pay the deposit = booked.
-//  * booked    -> full "Written Proposal": the same plus the *** terms (company_settings.proposal_terms), an
+//  * booked    -> full "Written Proposal": the same plus the *** terms (company_settings.proposal_terms; load_terms for
+//                 "Load only"/"Unload only" jobs, which also say so in the subject and first lines), an
 //                 "I agree" link, and two PDFs attached (TxDMV Rights & Responsibilities, Limitation of Liability). A copy of exactly what was
 //                 sent is kept in job_proposals so the customer's agreement can be proven later.
 //  * completed -> "Thank you": a "Click to message us directly" button first, then review links (Google, Facebook, Yelp,
@@ -55,7 +56,7 @@ export function withUnit(address:string,unit:string|null){
  return parts.length>=3?[parts[0].trim(),`UNIT ${u}`,...parts.slice(1).map(p=>p.trim())].join(', '):`${a}, UNIT ${u}`;
 }
 
-type Job={id:string;company_id:string;status:string;customer_id:string|null;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;pick_up_address:string;drop_off_address:string;crew_size:number;pricing_model:string;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;deposit_required_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
+type Job={id:string;company_id:string;status:string;service_type?:string|null;customer_id:string|null;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;pick_up_address:string;drop_off_address:string;crew_size:number;pricing_model:string;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;deposit_required_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
 type Stop={position:number;kind:string;address:string;unit:string|null};
 type Line={name:string;quantity:number;total_cents:number};
 export type Kind='estimate'|'proposal'|'review'|'reminder';
@@ -178,7 +179,13 @@ export const PREMOVE_CHECKLIST:[string,string][]=[
  ['Grills','Please empty the ash and grease (including the grease trap) from your grill before the movers arrive.'],
  ['Our trucks','For safety reasons, customers are not allowed inside our moving trucks.'],
  ['Elevators and parking passes','Moving to or from an apartment or high-rise? Please reserve the elevator and loading area, and arrange any parking pass we will need.']];
-export type Content={kind:Kind;updated:boolean;paragraphs:string[];terms:string[]};
+export type Content={kind:Kind;updated:boolean;paragraphs:string[];terms:string[];service?:'load_only'|'unload_only'};
+/** Load/unload jobs (owner 2026-12-08) get their own terms and say what the job is in the subject and first lines. */
+export const loadService=(job:Pick<Job,'service_type'>)=>job.service_type==='load_only'||job.service_type==='unload_only'?job.service_type:undefined;
+const SERVICE_WORDS={load_only:['LOADING ONLY','Loading Only'],unload_only:['UNLOADING ONLY','Unloading Only']} as const;
+/** The terms for this job: load/unload jobs use the load/unload terms (the regular ones if those are empty). */
+export const termsFor=(job:Pick<Job,'service_type'>,set:{proposal_terms?:string|null;load_terms?:string|null}|null)=>
+ (loadService(job)&&(set?.load_terms??'').trim()?set?.load_terms:set?.proposal_terms)??'';
 /** Review pages (owner, 2026-11-28). */
 export const REVIEW_LINKS:[string,string][]=[
  ['Google','https://g.page/r/CU84UO3dB-NqEBM/review'],
@@ -211,7 +218,9 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
  // The date, not "tomorrow" (owner 2026-12-06): same-day jobs sent by hand would read wrong.
  if(kind==='reminder')p.push(`Hi ${(firstName||name).trim()},`,`Your move with **THE MOVERS** is on **${new Date(job.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}**! Here are your move details and a short checklist to help everything go smoothly.`);
  else if(updated)p.push(kind==='proposal'?'**THIS IS AN UPDATED WRITTEN PROPOSAL. IT REPLACES ANY EARLIER PROPOSAL FOR THIS MOVE.**':'**THIS IS AN UPDATED ESTIMATE. IT REPLACES ANY EARLIER ESTIMATE FOR THIS MOVE.**');
+ const svc=loadService(job);
  if(kind!=='reminder')p.push(`This is a ${kind==='proposal'?'written proposal':'moving estimate'} for **${name.toUpperCase()}** provided by **THE MOVERS**`);
+ if(svc&&kind!=='reminder')p.push(`**SERVICE- ${SERVICE_WORDS[svc][0]}**`);
  const w=shortWindow(job.arrival_time,job.arrival_window_end);
  p.push(w?`**MOVE DATE & ARRIVAL WINDOW- ${mdy(job.move_date)} @ ${w}**`:`**MOVE DATE- ${mdy(job.move_date)} (ARRIVAL WINDOW TO BE CONFIRMED)**`);
  const list=stops.length?stops:[{position:1,kind:'pickup',address:job.pick_up_address,unit:null},{position:2,kind:'dropoff',address:job.drop_off_address,unit:null}].filter(s=>s.address);
@@ -221,12 +230,12 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
   p.push(`**${label}- ${withUnit(s.address,s.unit)}**`)}
  if(kind==='reminder')return {kind,updated:false,paragraphs:p,terms:PREMOVE_CHECKLIST.map(([t,x])=>`**${t}.** ${x}`)};
  const dep=`**DEPOSIT REQUIRED-${dollars(job.deposit_required_cents,true)}**`;
- if(job.pricing_model==='flat')p.push(`This move will be completed by a **${job.crew_size}-MAN** crew for a **FLAT RATE OF ${dollars(job.flat_rate_cents)}**. ${dep}`);
+ if(job.pricing_model==='flat')p.push(`This ${svc?'job':'move'} will be completed by a **${job.crew_size}-MAN** crew for a **FLAT RATE OF ${dollars(job.flat_rate_cents)}**. ${dep}`);
  else{const sc=Number(job.service_charge_cents??0);
-  p.push(`This move should be completed by a **${job.crew_size}-MAN** crew @ **${dollars(job.hourly_rate_cents)}/HR**${sc>0?` plus a **${dollars(sc)} SERVICE CHARGE**`:''}. A **${hours(job.minimum_minutes)}-HOUR** minimum is required, any additional time will be billed in **${job.billing_increment_minutes}-MINUTE** increments. ${dep}`)}
+  p.push(`This ${svc?'job':'move'} should be completed by a **${job.crew_size}-MAN** crew @ **${dollars(job.hourly_rate_cents)}/HR**${sc>0?` plus a **${dollars(sc)} SERVICE CHARGE**`:''}. A **${hours(job.minimum_minutes)}-HOUR** minimum is required, any additional time will be billed in **${job.billing_increment_minutes}-MINUTE** increments. ${dep}`)}
  if(lines.length)p.push(`**ADDITIONAL ITEMS-** ${lines.map(l=>`${Number(l.quantity)} ${l.name.toUpperCase()} (${dollars(l.total_cents)})`).join(', ')}`);
  if(kind==='proposal')p.push('**ATTACHED-** The TX DMV "Rights and Responsibilities" pamphlet and our **HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY** (Terms & Conditions). Please read both. On moving day you will be asked to initial that you received them.');
- return {kind,updated,paragraphs:p,terms:kind==='proposal'?terms.replace(/\r/g,'').split('\n').map(t=>t.trim()):[]};
+ return {kind,updated,paragraphs:p,terms:kind==='proposal'?terms.replace(/\r/g,'').split('\n').map(t=>t.trim()):[],...(svc?{service:svc}:{})};
 }
 
 const P=(html:string,extra='')=>`<p style="margin:0 0 16px 0;font-size:15px;line-height:1.55;${extra}">${html}</p>`;
@@ -241,7 +250,8 @@ ${inner}
 </td></tr></table></td></tr></table></body></html>`;
 
 export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl:string|null=null){
- const subject=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is coming up! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
+ const base=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is coming up! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
+ const subject=c.service&&(c.kind==='proposal'||c.kind==='estimate')?`${base} (${SERVICE_WORDS[c.service][1]})`:base;
  const banner=`<img src="${esc(site)}${BANNER[c.kind][0]}" alt="${esc(BANNER[c.kind][1])}" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">`;
  let body:string;
  if(c.kind==='review'){
@@ -312,9 +322,10 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
  if(kind==='review'&&cr.data?.email_opt_out)return {status:400,body:{error:'This customer asked not to receive emails like this (email opt-out), so no review request was sent.'}};
  const [sr,lr,setr]=await Promise.all([admin.from('job_stops').select('position,kind,address,unit').eq('company_id',companyId).eq('job_id',job.id).order('position'),
   admin.from('job_line_items').select('name,quantity,total_cents').eq('company_id',companyId).eq('job_id',job.id).order('position'),
-  admin.from('company_settings').select('proposal_terms').eq('company_id',companyId).single()]);
+  admin.from('company_settings').select('proposal_terms,load_terms').eq('company_id',companyId).single()]);
+ const terms=termsFor(job,setr.data);
  const name=[cr.data?.first_name,cr.data?.last_name].filter(Boolean).join(' ')||cr.data?.name||job.customer_name;
- const content=buildContent(kind,job,name,(sr.data??[]) as Stop[],(lr.data??[]) as Line[],setr.data?.proposal_terms??'',reason==='date_changed',cr.data?.first_name??'');
+ const content=buildContent(kind,job,name,(sr.data??[]) as Stop[],(lr.data??[]) as Line[],terms,reason==='date_changed',cr.data?.first_name??'');
 
  let agreeUrl:string|null=null,problemUrl:string|null=null,proposalId:string|null=null,linkHash:string|null=null,attachments:{filename:string;content:string}[]|undefined;
  if(kind==='proposal'){
@@ -332,7 +343,7 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
  if(kind==='estimate'&&canReserve(job,chicagoToday())){
   // The page shows the estimate plus the terms the customer agrees to; the email itself stays short.
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));agreeUrl=site+'?agree='+token;
-  const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content:{...content,terms:termLines(setr.data?.proposal_terms??'')},to_email:to,sent_by:sentBy}).select('id').single();
+  const ins=await admin.from('job_proposals').insert({company_id:companyId,job_id:job.id,token_hash:await sha256hex(token),content:{...content,terms:termLines(terms)},to_email:to,sent_by:sentBy}).select('id').single();
   if(ins.error||!ins.data)return {status:500,body:{error:'Could not save the reservation link. Nothing was sent.'}};
   proposalId=ins.data.id;
  }

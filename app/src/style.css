@@ -76,6 +76,7 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .stopnotice{background:#e3f3ea;color:#1f6b42;border-radius:8px;padding:8px 14px;font-size:13px}
 .formactions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .formactions .danger{margin-top:0}
+.actions{align-items:center}.actions .danger{margin-top:0;padding:10px 15px}
 /* Pricing settings tables */
 .ratetable td{padding:6px 8px;vertical-align:middle}
 .ratetable input,.ratetable select{margin:0;padding:9px 10px;min-width:80px}
@@ -632,3 +633,4 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .upgroup .offlist{margin:0 0 8px}
 /* Reserve My Spot (owner 2026-12-08) */
 .onlinetag{align-self:flex-start;background:#e3f3ea;color:#1f6b42;border:1px solid #9fd3b3;border-radius:999px;padding:1px 8px;font-weight:700}
+.estimatetabs{margin:0 0 16px}

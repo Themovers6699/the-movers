@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 import type {Detail} from './CrewJob';
-import {money,hhmm} from './workorder';
+import {money,hhmm,proposalLabel} from './workorder';
 
 const PAGES:[string,string][]=[['proposal','Proposal'],['liability','Carrier’s Liability & Terms'],['order','Order for Service'],['movers','The Movers'],['delivery','Delivery Receipt']];
 const stamp=(t:string)=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
@@ -46,7 +46,7 @@ export default function OfficeWorkOrder({companyId,jobId,status}:{companyId:stri
   <div className="sectionheading"><h2>Work order</h2>{d.locked?<span className="badge badge-done">Paid</span>:<span className="badge badge-pending">{d.status==='booked'?'Not started':d.status==='in_progress'?'In progress':'Awaiting payment'}</span>}</div>
   <h3>Contract</h3>
   <ul className="plainlist">{PAGES.map(([k,l])=>{const s=sig(k);return <li key={k}>{s?'✓':'○'} {l}{s?<> · {s.mark==='initials'?'initialed':'signed'} by <b>{s.signer_name}</b> · {stamp(s.signed_at)}</>:<span className="muted"> · not signed yet</span>}</li>})}</ul>
-  {d.proposal_type&&<p className="muted">Type of proposal: {d.proposal_type==='binding'?'Binding':'Not-to-exceed'}</p>}
+  {d.proposal&&<p className="muted">Type of proposal: {proposalLabel(d.proposal_type??d.proposal.type)} · Maximum price {money(d.proposal.max_cents)} <span className="muted">(set automatically from the pricing)</span></p>}
   {d.actual_start_at&&<p>Start {new Date(d.actual_start_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}{d.actual_end_at?` · Finish ${new Date(d.actual_end_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}`:''}{b?` · ${hhmm(b.worked_minutes)} worked, billed ${hhmm(b.billed_minutes)}`:''}{d.break_minutes?` · ${d.break_minutes} min breaks`:''}</p>}
   {b&&<table className="billtable"><tbody>
    <tr><td>Sub-total</td><td>{money(b.subtotal_cents)}</td></tr>

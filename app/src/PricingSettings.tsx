@@ -9,7 +9,7 @@ type Item={id:string;name:string;category:'fee'|'material';unit_label:string;pri
 const dollars=(c:number|null|undefined)=>c==null?'':(Number(c)/100).toFixed(2).replace(/\.00$/,'');
 const cents=(d:string,label:string)=>{const t=d.trim();if(!/^\d+(\.\d{1,2})?$/.test(t))throw Error(`${label}: enter an amount like 110 or 1.20`);return Math.round(Number(t)*100)};
 export default function PricingSettings({companyId}:{companyId:string}){
- const [rates,setRates]=useState<RateRow[]>([]),[settings,setSettings]=useState({depot:'',minHours:'2',increment:'15',deposit:'50',outPct:'50'}),[items,setItems]=useState<Item[]>([]);
+ const [rates,setRates]=useState<RateRow[]>([]),[settings,setSettings]=useState({depot:'',minHours:'2',increment:'15',deposit:'50',outPct:'50',hourlyMax:'10000'}),[items,setItems]=useState<Item[]>([]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[revision,setRevision]=useState(0);
 
  useEffect(()=>{let live=true;setLoading(true);setError('');
@@ -19,7 +19,7 @@ export default function PricingSettings({companyId}:{companyId:string}){
    supabase.from('price_items').select('id,name,category,unit_label,unit_price_cents,active,sort_order').eq('company_id',companyId).order('sort_order')
   ]).then(([r,s,p])=>{if(!live)return;const bad=[r,s,p].find(x=>x.error);if(bad?.error)throw bad.error;
    setRates((r.data??[]).map(x=>({crew_size:String(x.crew_size),weekday:dollars(x.weekday_rate_cents),weekend:dollars(x.weekend_rate_cents),base:dollars(x.service_base_cents),perMile:dollars(x.service_cents_per_mile),roundTo:dollars(x.round_service_up_to_cents)})));
-   const st=s.data;setSettings({depot:st.depot_address,minHours:String(st.minimum_minutes/60),increment:String(st.billing_increment_minutes),deposit:dollars(st.standard_deposit_cents),outPct:String(Number(st.out_of_town_deposit_percent))});
+   const st=s.data;setSettings({depot:st.depot_address,minHours:String(st.minimum_minutes/60),increment:String(st.billing_increment_minutes),deposit:dollars(st.standard_deposit_cents),outPct:String(Number(st.out_of_town_deposit_percent)),hourlyMax:dollars(st.hourly_max_cents??1000000)});
    setItems((p.data??[]).map(x=>({id:x.id,name:x.name,category:x.category,unit_label:x.unit_label,price:dollars(x.unit_price_cents),active:x.active})));
   }).catch(e=>{if(live)setError(errorText(e,'Could not load pricing.'))}).finally(()=>{if(live)setLoading(false)});
   return()=>{live=false}},[companyId,revision]);
@@ -35,7 +35,9 @@ export default function PricingSettings({companyId}:{companyId:string}){
   try{
    const payload={settings:{depot_address:settings.depot,minimum_minutes:Math.round(Number(settings.minHours)*60),billing_increment_minutes:Number(settings.increment),standard_deposit_cents:cents(settings.deposit,'Standard deposit'),out_of_town_deposit_percent:Number(settings.outPct)},
     rates:rates.map(r=>({crew_size:Number(r.crew_size),weekday_rate_cents:cents(r.weekday,r.crew_size+' movers weekday rate'),weekend_rate_cents:cents(r.weekend,r.crew_size+' movers weekend rate'),service_base_cents:cents(r.base,r.crew_size+' movers service base'),service_cents_per_mile:cents(r.perMile,r.crew_size+' movers per mile'),round_service_up_to_cents:cents(r.roundTo,r.crew_size+' movers rounding')}))};
+   const hourlyMax=cents(settings.hourlyMax,'Maximum price for hourly jobs');
    const r=await supabase.rpc('save_pricing',{target_company:companyId,payload});if(r.error)throw r.error;
+   const m=await supabase.rpc('save_hourly_max',{target_company:companyId,cents:hourlyMax});if(m.error)throw m.error;
    setMessage('Pricing saved. New and edited quotes use these rates; existing quotes keep their prices until edited.');setRevision(n=>n+1)}
   catch(e){setError(errorText(e,'Could not save pricing.'))}finally{setBusy(false)}}
 
@@ -83,7 +85,9 @@ export default function PricingSettings({companyId}:{companyId:string}){
      <label>Billing increment (minutes)<input type="number" min="1" max="120" required value={settings.increment} onChange={e=>setSettings(s=>({...s,increment:e.target.value}))}/></label>
      <label>Standard deposit ($)<input inputMode="decimal" required value={settings.deposit} onChange={e=>setSettings(s=>({...s,deposit:e.target.value}))}/></label>
      <label>Out-of-town deposit (% of total)<input type="number" min="0" max="100" step="0.5" required value={settings.outPct} onChange={e=>setSettings(s=>({...s,outPct:e.target.value}))}/></label>
+     <label>Maximum price for hourly jobs ($)<input inputMode="decimal" required value={settings.hourlyMax} onChange={e=>setSettings(s=>({...s,hourlyMax:e.target.value}))}/></label>
     </div>
+    <p className="muted">Every quote is labeled automatically, as Texas rules require: flat-rate quotes are <b>Binding</b> (the maximum is the flat rate plus add-ons), and hourly quotes are <b>Not-to-exceed</b> with the maximum above. It prints on estimates, Written Proposals and the crew contract.</p>
     <button className="primary">{busy?'Saving…':'Save rates and rules'}</button>
    </section>
   </fieldset></form>

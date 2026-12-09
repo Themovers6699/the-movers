@@ -208,8 +208,20 @@ export function canReserve(job:Pick<Job,'deposit_required_cents'|'move_date'>,to
  return !!env('SQUARE_ACCESS_TOKEN')&&!!env('SQUARE_LOCATION_ID')&&Number(job.deposit_required_cents??0)>=100&&job.move_date.slice(0,10)>=today}
 const chicagoToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const termLines=(terms:string)=>terms.replace(/\r/g,'').split('\n').map(t=>t.trim());
+/** Texas 43 TAC §218.56 (owner 2026-12-09): every estimate and Written Proposal says Binding or Not-to-exceed and the
+ *  maximum price. Flat rate = Binding, max = flat rate + add-ons; hourly = Not-to-exceed, max = the Pricing page amount
+ *  (company_settings.hourly_max_cents). Same rule as app_private.job_proposal() in the database. */
+export function proposalMax(job:Pick<Job,'pricing_model'|'flat_rate_cents'>,lines:Pick<Line,'total_cents'>[],hourlyMaxCents:number){
+ return job.pricing_model==='flat'
+  ?{type:'binding' as const,max_cents:Number(job.flat_rate_cents??0)+lines.reduce((t,l)=>t+Number(l.total_cents),0)}
+  :{type:'not_to_exceed' as const,max_cents:hourlyMaxCents}}
+export function maximumParagraph(job:Pick<Job,'pricing_model'|'flat_rate_cents'>,lines:Pick<Line,'total_cents'>[],hourlyMaxCents:number){
+ const m=proposalMax(job,lines,hourlyMaxCents);
+ return m.type==='binding'
+  ?`**TYPE OF PROPOSAL- BINDING.** The most you will be required to pay is **${dollars(m.max_cents,true)}** (the flat rate${lines.length?' plus the additional items listed':''}), not counting the 3% card fee if you choose to pay by card.`
+  :`**TYPE OF PROPOSAL- NOT-TO-EXCEED.** You pay only for the actual time used, and the most you will be required to pay is **${dollars(m.max_cents,true)}**, not counting the 3% card fee if you choose to pay by card.`}
 /** The email body as paragraphs with **bold** marks (the proposal's copy is also shown on the agreement page). */
-export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Line[],terms:string,updated:boolean,firstName=''):Content{
+export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Line[],terms:string,updated:boolean,firstName='',hourlyMaxCents=1000000):Content{
  const p:string[]=[];
  if(kind==='review'){const hi=(firstName||name).trim();
   return {kind,updated:false,terms:[],paragraphs:[`Hi ${hi},`,
@@ -234,6 +246,7 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
  else{const sc=Number(job.service_charge_cents??0);
   p.push(`This ${svc?'job':'move'} should be completed by a **${job.crew_size}-MAN** crew @ **${dollars(job.hourly_rate_cents)}/HR**${sc>0?` plus a **${dollars(sc)} SERVICE CHARGE**`:''}. A **${hours(job.minimum_minutes)}-HOUR** minimum is required, any additional time will be billed in **${job.billing_increment_minutes}-MINUTE** increments. ${dep}`)}
  if(lines.length)p.push(`**ADDITIONAL ITEMS-** ${lines.map(l=>`${Number(l.quantity)} ${l.name.toUpperCase()} (${dollars(l.total_cents)})`).join(', ')}`);
+ p.push(maximumParagraph(job,lines,hourlyMaxCents));
  if(kind==='proposal')p.push('**ATTACHED-** The TX DMV "Rights and Responsibilities" pamphlet and our **HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY** (Terms & Conditions). Please read both. On moving day you will be asked to initial that you received them.');
  return {kind,updated,paragraphs:p,terms:kind==='proposal'?terms.replace(/\r/g,'').split('\n').map(t=>t.trim()):[],...(svc?{service:svc}:{})};
 }
@@ -322,10 +335,10 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
  if(kind==='review'&&cr.data?.email_opt_out)return {status:400,body:{error:'This customer asked not to receive emails like this (email opt-out), so no review request was sent.'}};
  const [sr,lr,setr]=await Promise.all([admin.from('job_stops').select('position,kind,address,unit').eq('company_id',companyId).eq('job_id',job.id).order('position'),
   admin.from('job_line_items').select('name,quantity,total_cents').eq('company_id',companyId).eq('job_id',job.id).order('position'),
-  admin.from('company_settings').select('proposal_terms,load_terms').eq('company_id',companyId).single()]);
+  admin.from('company_settings').select('proposal_terms,load_terms,hourly_max_cents').eq('company_id',companyId).single()]);
  const terms=termsFor(job,setr.data);
  const name=[cr.data?.first_name,cr.data?.last_name].filter(Boolean).join(' ')||cr.data?.name||job.customer_name;
- const content=buildContent(kind,job,name,(sr.data??[]) as Stop[],(lr.data??[]) as Line[],terms,reason==='date_changed',cr.data?.first_name??'');
+ const content=buildContent(kind,job,name,(sr.data??[]) as Stop[],(lr.data??[]) as Line[],terms,reason==='date_changed',cr.data?.first_name??'',Number(setr.data?.hourly_max_cents??1000000));
 
  let agreeUrl:string|null=null,problemUrl:string|null=null,proposalId:string|null=null,linkHash:string|null=null,attachments:{filename:string;content:string}[]|undefined;
  if(kind==='proposal'){

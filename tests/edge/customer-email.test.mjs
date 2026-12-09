@@ -22,7 +22,7 @@ function builder(table){const st={op:'select',row:null,f:{},head:false};
   return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='customer_texts'?(s.otw??[]):table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
-   case 'company_settings':return {data:{proposal_terms:TERMS,load_terms:s.loadTerms??''},error:null};
+   case 'company_settings':return {data:{proposal_terms:TERMS,load_terms:s.loadTerms??'',hourly_max_cents:s.hourlyMax??1000000},error:null};
    case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}}
   return {data:null,error:null}};
  const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
@@ -242,3 +242,13 @@ test('Load/unload jobs: own terms, "Loading Only" in the subject and first lines
  assert.equal(m.subject,'Written Proposal');assert.match(m.html,/JEWELRY/);assert.doesNotMatch(m.html,/ROPE|SERVICE-/);assert.match(m.html,/This move should be completed/);
  s.loadTerms='';s.job={...baseJob,service_type:'load_only'};
  assert.equal((await call()).status,200);assert.match(s.sends.at(-1).body.html,/JEWELRY/,'no load/unload terms saved yet: the regular ones are used')});
+test('Estimates and Written Proposals say Binding or Not-to-exceed with the maximum price (Texas 218.56)',async()=>{
+ await call();let h=s.sends[0].body.html;
+ assert.match(h,/TYPE OF PROPOSAL- NOT-TO-EXCEED\.<\/b> You pay only for the actual time used, and the most you will be required to pay is <b>\$10,000\.00<\/b>, not counting the 3% card fee/);
+ s.sends=[];s.hourlyMax=650000;s.job.status='estimate';await call({reason:'manual'});h=s.sends[0].body.html;
+ assert.match(h,/TYPE OF PROPOSAL- NOT-TO-EXCEED\.<\/b>.*<b>\$6,500\.00<\/b>/,'estimates too, with the Pricing page amount');
+ s.sends=[];Object.assign(s.job,{status:'booked',pricing_model:'flat',flat_rate_cents:65000});s.lines=[{name:'Upright piano',quantity:1,total_cents:25000}];await call();h=s.sends[0].body.html;
+ assert.match(h,/TYPE OF PROPOSAL- BINDING\.<\/b> The most you will be required to pay is <b>\$900\.00<\/b> \(the flat rate plus the additional items listed\)/,'flat rate + add-ons');
+ assert.ok(!/NOT-TO-EXCEED/.test(h));
+ assert.deepEqual(fn.proposalMax({pricing_model:'flat',flat_rate_cents:65000},[],1000000),{type:'binding',max_cents:65000});
+ assert.match(fn.maximumParagraph({pricing_model:'flat',flat_rate_cents:65000},[],1000000),/\(the flat rate\), not counting/)});

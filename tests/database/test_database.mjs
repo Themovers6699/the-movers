@@ -1138,4 +1138,33 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209030000_l
   await assert.rejects(asUser(lead,'select public.save_load_terms($1,$2)',[company,'x']),/Office access required/);
   await assert.rejects(asUser(owner,'select public.save_load_terms($1,$2)',[company,'   ']),/cannot be empty/)});
 }
+
+// Delete an unwanted estimate (owner request 2026-12-08)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209040000_delete_estimate.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209040000_delete_estimate.sql',import.meta.url),'utf8'));
+{
+ const jD=uuid(1300),jB=uuid(1301),jM=uuid(1302),jP=uuid(1303),jL=uuid(1304);
+ const est=(id,name,status='estimate')=>`('${id}','${company}','${customer}','${name}','2030-03-01','08:00','1 A','2 B','residential','${status}',2,'hourly',12000,14500,5000)`;
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents) VALUES
+  ${est(jD,'Delete Me')},${est(jB,'Booked Job','booked')},${est(jM,'Has Money')},${est(jP,'Has Photo')},${est(jL,'Open Link')};
+  INSERT INTO public.job_stops(company_id,job_id,position,kind,address) VALUES('${company}','${jD}',1,'pickup','1 A'),('${company}','${jD}',2,'dropoff','2 B');
+  INSERT INTO public.job_proposals(company_id,job_id,token_hash,content,to_email) VALUES('${company}','${jD}',encode(sha256(convert_to('${'DelEstimate'.repeat(4)}','UTF8')),'hex'),'{"kind":"estimate"}','c@example.test');
+  INSERT INTO public.square_pay_links(company_id,job_id,kind,amount_cents,status,created_at) VALUES('${company}','${jD}','deposit',5000,'open',now()-interval '10 days'),('${company}','${jL}','deposit',5000,'open',now());
+  UPDATE public.jobs SET deposit_paid_cents=5000 WHERE id='${jM}';
+  INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path) VALUES('${company}','${jP}','${owner}','${company}/${jP}/${owner}/a.jpg');`);
+ const del=(who,id)=>asUser(who,'select public.delete_estimate($1,$2)',[company,id]);
+ const exists=async id=>(await db.query('select count(*)::int n from public.jobs where id=$1',[id])).rows[0].n===1;
+ await test('Delete estimate: the office removes it with its stops, sent links and an old unpaid pay link; the customer stays',async()=>{
+  await assert.rejects(del(lead,jD),/Office access required/);assert.ok(await exists(jD));
+  await del(owner,jD);assert.equal(await exists(jD),false);
+  assert.equal((await db.query('select count(*)::int n from public.job_stops where job_id=$1',[jD])).rows[0].n,0);
+  assert.equal((await db.query('select count(*)::int n from public.job_proposals where job_id=$1',[jD])).rows[0].n,0);
+  assert.equal((await db.query('select count(*)::int n from public.customers where id=$1',[customer])).rows[0].n,1,'customer kept')});
+ await test('Delete estimate: refused for booked jobs, money, photos, and a deposit page opened in the last 7 days',async()=>{
+  await assert.rejects(del(owner,jB),/Only estimates can be deleted/);
+  await assert.rejects(del(owner,jM),/payment on it/);
+  await assert.rejects(del(owner,jP),/photos, documents/);
+  await assert.rejects(del(owner,jL),/last 7 days/);
+  for(const id of [jB,jM,jP,jL])assert.ok(await exists(id))});
+}
 console.log(checks.length+' database checks passed');await db.close();

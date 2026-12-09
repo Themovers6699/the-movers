@@ -1120,4 +1120,22 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209020000_p
   assert.equal((await db.query('select public.record_pos_payment($1,$2,$3,$4) r',[cA1,'ord-match-2','pay-match',103])).rows[0].r,'duplicate','same Square payment');
   assert.equal((await db.query(`select count(*)::int n from public.payment_records where reference='pay-match'`)).rows[0].n,1)});
 }
+
+// Load/unload jobs get their own terms (owner request 2026-12-08)
+await db.query(`UPDATE public.company_settings SET proposal_terms=$1 WHERE company_id=$2`,
+ ['Remove **JEWELRY**.\nWhen **LOADING** a **TRUCK/POD** provided by the customer, bring **ROPE/STRAPS**.\nCheck **TVs**.\n\n**NO REFUNDS.**',company]);
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209030000_load_terms.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261209030000_load_terms.sql',import.meta.url),'utf8'));
+{
+ const terms=async()=>(await db.query('select proposal_terms,load_terms from public.company_settings where company_id=$1',[company])).rows[0];
+ await test('Load/unload terms start as the old terms; the LOADING a TRUCK/POD line leaves the regular terms only',async()=>{
+  const t=await terms();
+  assert.equal(t.proposal_terms,'Remove **JEWELRY**.\nCheck **TVs**.\n\n**NO REFUNDS.**');
+  assert.match(t.load_terms,/\*\*LOADING\*\* a \*\*TRUCK\/POD\*\*/);assert.match(t.load_terms,/JEWELRY/)});
+ await test('Load/unload terms: the office saves them; crew cannot; empty is refused',async()=>{
+  await asUser(owner,'select public.save_load_terms($1,$2)',[company,'  Bring **STRAPS**.\r\n  ']);
+  assert.equal((await terms()).load_terms,'Bring **STRAPS**.');
+  await assert.rejects(asUser(lead,'select public.save_load_terms($1,$2)',[company,'x']),/Office access required/);
+  await assert.rejects(asUser(owner,'select public.save_load_terms($1,$2)',[company,'   ']),/cannot be empty/)});
+}
 console.log(checks.length+' database checks passed');await db.close();

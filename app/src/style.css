@@ -76,6 +76,7 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px s
 .stopnotice{background:#e3f3ea;color:#1f6b42;border-radius:8px;padding:8px 14px;font-size:13px}
 .formactions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .formactions .danger{margin-top:0}
+.actions{align-items:center}.actions .danger{margin-top:0;padding:10px 15px}
 /* Pricing settings tables */
 .ratetable td{padding:6px 8px;vertical-align:middle}
 .ratetable input,.ratetable select{margin:0;padding:9px 10px;min-width:80px}

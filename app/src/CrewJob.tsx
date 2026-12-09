@@ -13,7 +13,7 @@ import {contractPages,DELIVERY,withProposalType,proposalOf,money,hhmm,cardFee,qu
 
 export type Bill={worked_minutes:number;billed_minutes:number;hourly_rate_cents:number|null;labor_cents:number;service_charge_cents:number;flat_rate_cents:number|null;add_ons_cents:number;discount_cents:number;subtotal_cents:number;deposit_paid_cents:number;owed_cents:number;paid_cents:number;card_fee_cents:number;tip_cents:number;balance_cents:number};
 export type Signature={page:PageKey;mark:string;signer_name:string;image:string;signed_at:string;details:Record<string,string>;page_text?:string};
-export type Detail={id:string;invoice_number:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;status:string;service_type:string;truck_needed:boolean;customer_name:string;instructions:string|null;
+export type Detail={inventory?:string;id:string;invoice_number:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;status:string;service_type:string;truck_needed:boolean;customer_name:string;instructions:string|null;
  actual_start_at:string|null;actual_end_at:string|null;paused_at:string|null;break_minutes:number;locked:boolean;i_am_leader:boolean;truck:string|null;
  stops:{position:number;kind:string;address:string;location_type:string|null;bedrooms:number|null;floor:number|null;unit:string|null;access_notes:string|null}[];
  notes:{id:string;body:string;created_at:string;author:string;mine:boolean}[];
@@ -67,6 +67,8 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
    </div>)}</div>
    {d.instructions&&<p className="accessnote">📝 {d.instructions}</p>}
   </section>
+  {/* Inventory list from the office (owner 2026-12-09). */}
+  {d.inventory?.trim()&&<section className="panel"><h2>Inventory list</h2><p className="inventorylist">{d.inventory}</p></section>}
 
   {d.i_am_leader&&d.status==='booked'&&<OnTheWay companyId={companyId} jobId={jobId}/>}
   {lead&&<Contract d={d} busy={busy} onSign={(args,ok)=>run('sign_work_order',args,ok)}/>}

@@ -15,19 +15,21 @@ beforeEach(()=>{s={role:'owner',active:true,job:{...baseJob},customer:{first_nam
 const twilioOn=()=>Object.assign(env,{TWILIO_ACCOUNT_SID:'AC'+'a'.repeat(32),TWILIO_AUTH_TOKEN:'fake-test-only',TWILIO_FROM_NUMBER:'+14695551234'});
 const rows=t=>(s.inserted[t]??=[]);
 function builder(table){const st={op:'select',row:null,f:{},head:false};
- const many=()=>{if(st.op==='insert'){rows(table).push(st.row);if(table==='customer_feedback_links')s.links.push(st.row);return {error:null}}
+ const many=()=>{if(st.op==='insert'){rows(table).push(st.row);if(table==='customer_feedback_links')s.links.push(st.row);if(table==='customer_photo_links')(s.photoLinks??=[]).push(st.row);if(table==='job_photos'&&s.photoInsertError)return {error:s.photoInsertError};return {error:null}}
   if(st.op==='delete'){s.deleted.push(st.f.id??st.f.token_hash);return {error:null}}
-  if(st.head)return {count:s.recentComplaints,error:null};
+  if(st.head)return {count:table==='job_photos'?(st.since?(s.recentPhotos??0):(s.photoCount??0)):s.recentComplaints,error:null};
   if(st.op==='update'){s.updates=[...(s.updates??[]),{table,row:st.row}];return {error:null}}
   return {data:table==='job_stops'?s.stops:table==='job_line_items'?s.lines:table==='job_assignments'?(s.assigned?[{user_id:'office-user'}]:[]):table==='job_documents'?s.docs:table==='customer_texts'?(s.otw??[]):table==='sms_suppressions'?s.suppressed.map(p=>({phone:p,blocked:true})):[],error:null}};
  const one=()=>{if(st.op==='insert'){rows(table).push(st.row);return {data:{id:'proposal-'+rows(table).length},error:null}}
   switch(table){case 'company_members':return {data:{role:s.role,active:s.active},error:null};case 'jobs':return {data:s.job,error:null};case 'customers':return {data:s.customer,error:null};
    case 'company_settings':return {data:{proposal_terms:TERMS,load_terms:s.loadTerms??'',hourly_max_cents:s.hourlyMax??1000000},error:null};
-   case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}}
+   case 'customer_feedback_links':{const l=s.links.find(x=>x.token_hash===st.f.token_hash);return l?{data:l,error:null}:{data:null,error:{message:'none'}}}
+   case 'customer_photo_links':{const l=(s.photoLinks??[]).find(x=>x.token_hash===st.f.token_hash);return {data:l??null,error:null}}}
   return {data:null,error:null}};
- const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){return b},order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
+ const b={select(_c,o){if(o?.head)st.head=true;return b},eq(k,v){st.f[k]=v;return b},gte(){st.since=true;return b},maybeSingle:async()=>one(),order(){return b},limit(){return b},insert(r){st.op='insert';st.row=r;return b},update(r){st.op='update';st.row=r;return b},delete(){st.op='delete';return b},
   single:async()=>one(),then(res,rej){return Promise.resolve(many()).then(res,rej)}};return b}
-globalThis.__emailCreateClient=()=>({storage:{from:()=>({download:async p=>p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
+globalThis.__emailCreateClient=()=>({storage:{from:bucket=>({download:async p=>bucket==='job-photos'?(s.photoBytes?{data:new Blob([s.photoBytes]),error:null}:{data:null,error:{message:'not found'}}):p==='missing.pdf'?{data:null,error:{message:'not found'}}:{data:new Blob([new Uint8Array(3000).fill(37)]),error:null},
+  createSignedUploadUrl:async p=>{(s.slots??=[]).push(p);return {data:{token:'upload-token',path:p},error:null}},remove:async ps=>{(s.removed??=[]).push(...ps);return {data:[],error:null}}})},auth:{getUser:async t=>t==='bad'?{data:{user:null},error:{message:'bad'}}:{data:{user:{id:'office-user'}},error:null}},from:builder,
  rpc:async(name,args)=>{s.rpcs.push([name,args]);if(name==='cron_secret_ok')return {data:args.secret==='cron-secret',error:null};if(name==='due_review_jobs')return {data:s.due,error:null};if(name==='due_reminder_jobs')return {data:s.soon,error:null};if(name==='due_reminder_texts')return {data:s.texts,error:null};if(name==='finish_customer_text')return {data:null,error:null};if(name==='reply_target')return {data:s.target,error:null};if(name==='due_truck_alerts')return {data:s.truckAlerts??[],error:null};if(name==='square_job_info')return {data:s.payInfo??{status:s.job.status,bill:{balance_cents:0,paid_cents:41250,deposit_paid_cents:0,subtotal_cents:41250}},error:null};if(name==='configure_email_schedule')return {data:'scheduled',error:null};return {data:null,error:{message:'unknown'}}}});
 globalThis.fetch=async(url,opts)=>{
  if(String(url).startsWith('https://api.twilio.com/')){s.twilio.push({url:String(url),form:new URLSearchParams(String(opts.body)),auth:opts.headers.Authorization});
@@ -56,7 +58,7 @@ test('Flat rate, extra stops, one-address jobs and add-ons',async()=>{Object.ass
  s.stops=[{position:1,kind:'pickup',address:'1 Elm St',unit:null}];await call();h=s.sends[1].body.html;assert.ok(h.includes('<b>LOCATION- 1 ELM ST</b>'));
  s.job.arrival_time=null;await call();assert.ok(s.sends[2].body.html.includes('MOVE DATE- 11/30/2026 (ARRIVAL WINDOW TO BE CONFIRMED)'))});
 test('Nothing is sent without both PDFs; a failed send removes its proposal and is logged',async()=>{s.pdfOk=false;const r=await call();assert.equal(r.status,502);assert.equal(s.sends.length,0);
- s.pdfOk=true;s.pdfMissing='/docs/limitation-of-liability.pdf';const r2=await call();assert.equal(r2.status,502);assert.match((await r2.json()).error,/Limitation of Liability PDF/);assert.equal(s.sends.length,0);delete s.pdfMissing;s.pdfOk=true;s.resendOk=false;assert.equal((await call()).status,502);assert.deepEqual(s.deleted,['proposal-1']);assert.equal(rows('customer_emails').at(-1).status,'failed');assert.match(rows('customer_emails').at(-1).error,/Domain not verified/)});
+ s.pdfOk=true;s.pdfMissing='/docs/limitation-of-liability.pdf';const r2=await call();assert.equal(r2.status,502);assert.match((await r2.json()).error,/Limitation of Liability PDF/);assert.equal(s.sends.length,0);delete s.pdfMissing;s.pdfOk=true;s.resendOk=false;assert.equal((await call()).status,502);assert.equal(s.deleted.at(-1),'proposal-1');assert.equal(s.deleted.length,2,'the photo link is removed too');assert.equal(rows('customer_emails').at(-1).status,'failed');assert.match(rows('customer_emails').at(-1).error,/Domain not verified/)});
 test('Customer-provided text is escaped in the email',async()=>{s.customer.first_name='<script>alert(1)</script>';s.stops[0].address='1 Elm <b>St</b>';await call();const h=s.sends[0].body.html;assert.ok(!h.includes('<script>'));assert.ok(h.includes('&lt;B&gt;'))});
 test('The unit goes right after the street, before the city',()=>{assert.equal(fn.withUnit('8888 Mermaid Ave, Dallas, TX 75201','1328'),'8888 MERMAID AVE, UNIT 1328, DALLAS, TX 75201');assert.equal(fn.withUnit('8888 Mermaid Ave, Dallas, TX 75201, USA','Apt 1328'),'8888 MERMAID AVE, UNIT 1328, DALLAS, TX 75201, USA');assert.equal(fn.withUnit('8888 Mermaid Ave Unit 1328, Dallas, TX 75201','1328'),'8888 MERMAID AVE UNIT 1328, DALLAS, TX 75201','not repeated');assert.equal(fn.withUnit('8440 Grand Canyon Dr Plano, TX 75025','12'),'8440 GRAND CANYON DR PLANO, TX 75025, UNIT 12');assert.equal(fn.withUnit('1 Elm St, Plano, TX',null),'1 ELM ST, PLANO, TX')});
 const reviewEmail=async()=>{s.job.status='completed';const r=await call({reason:'manual'});assert.equal(r.status,200);return s.sends.at(-1).body};
@@ -252,3 +254,37 @@ test('Estimates and Written Proposals say Binding or Not-to-exceed with the maxi
  assert.ok(!/NOT-TO-EXCEED/.test(h));
  assert.deepEqual(fn.proposalMax({pricing_model:'flat',flat_rate_cents:65000},[],1000000),{type:'binding',max_cents:65000});
  assert.match(fn.maximumParagraph({pricing_model:'flat',flat_rate_cents:65000},[],1000000),/\(the flat rate\), not counting/)});
+test('Inventory list: printed in the Written Proposal (line by line), not in the short estimate',async()=>{
+ s.job.inventory='Living room: sofa, TV\n\n  Garage: 20 boxes  ';await call();let h=s.sends[0].body.html;
+ assert.match(h,/<b>INVENTORY \(THE ITEMS THIS PROPOSAL COVERS\)-<\/b><br>Living room: sofa, TV<br>Garage: 20 boxes<\/p>/);
+ assert.match(s.sends[0].body.text,/INVENTORY \(THE ITEMS THIS PROPOSAL COVERS\)-\nLiving room: sofa, TV\nGarage: 20 boxes/);
+ assert.ok(rows('job_proposals')[0].content.paragraphs.some(p=>p.includes('Garage: 20 boxes')),'kept with the proposal the customer agrees to');
+ s.sends=[];s.job.status='estimate';await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('INVENTORY'));
+ s.sends=[];s.job.status='booked';s.job.inventory='';await call();assert.ok(!s.sends[0].body.html.includes('INVENTORY'),'no empty heading')});
+test('Estimates and Written Proposals carry a "Send us photos" link; thank-you emails do not',async()=>{
+ await call();const m=s.sends[0].body;assert.match(m.html,/Have large or special items\?/);assert.match(m.html,/\?photos=[A-Za-z0-9_-]{40,}/);assert.match(m.text,/Send us photos here: https:\/\/.*\?photos=/);
+ assert.equal(s.photoLinks.length,1);assert.equal(s.photoLinks[0].job_id,jobId);assert.match(s.photoLinks[0].token_hash,/^[0-9a-f]{64}$/,'only a hash is kept');
+ s.sends=[];s.job.status='estimate';await call({reason:'manual'});assert.match(s.sends[0].body.html,/\?photos=/);
+ s.sends=[];s.job.status='completed';await call();assert.ok(!s.sends[0].body.html.includes('?photos='))});
+const photoToken=async()=>{s.job.status='estimate';await call({reason:'manual'});const t=s.sends[0].body.html.match(/\?photos=([A-Za-z0-9_-]+)/)[1];s.sends=[];return t};
+const jpeg=()=>{const b=new Uint8Array(5000);b[0]=0xFF;b[1]=0xD8;return b};
+test('Customer photos: the link opens the page; a photo is uploaded to the job\'s customer folder and saved as "From customer"; the office gets one email',async()=>{
+ const token=await photoToken();
+ let r=await call({mode:'photo_info',token});assert.equal(r.status,200);let b=await r.json();assert.equal(b.first_name,'Iris');assert.equal(b.count,0);assert.equal(b.max,30);assert.equal(b.open,true);
+ r=await call({mode:'photo_start',token});b=await r.json();assert.equal(r.status,200);assert.equal(b.upload_token,'upload-token');assert.match(b.path,new RegExp(`^${co}/${jobId}/customer/[0-9a-f-]{36}\.jpg$`));
+ s.photoBytes=jpeg();r=await call({mode:'photo_done',token,path:b.path});assert.equal(r.status,200);
+ const row=rows('job_photos').at(-1);assert.equal(row.category,'customer');assert.equal(row.uploaded_by,null);assert.equal(row.object_path,b.path);
+ assert.equal(s.sends.length,1);assert.match(s.sends[0].body.subject,/^Customer photos: Iris Faulk/);
+ s.recentPhotos=2;s.sends=[];await call({mode:'photo_done',token,path:b.path});assert.equal(s.sends.length,0,'one email per batch')});
+test('Customer photos: bad links, other folders, non-photos, closed moves, and too many photos are refused',async()=>{
+ assert.equal((await call({mode:'photo_info',token:'short'})).status,400);
+ assert.equal((await call({mode:'photo_info',token:'x'.repeat(43)})).status,400,'unknown code');
+ assert.equal((await call({mode:'photo_info',token:'x'.repeat(43)},{Origin:''})).status,403,'browser pages only');
+ const token=await photoToken();
+ assert.equal((await call({mode:'photo_done',token,path:`${co}/other-job/customer/${'a'.repeat(8)}-aaaa-aaaa-aaaa-${'a'.repeat(12)}.jpg`})).status,400,'another job\'s folder');
+ const path=`${co}/${jobId}/customer/${'b'.repeat(8)}-bbbb-bbbb-bbbb-${'b'.repeat(12)}.jpg`;
+ s.photoBytes=new TextEncoder().encode('<html>not a photo</html>'.repeat(10));const r=await call({mode:'photo_done',token,path});assert.equal(r.status,400);assert.match((await r.json()).error,/Only photos/);assert.deepEqual(s.removed,[path],'the file is deleted');
+ assert.equal(rows('job_photos').length,0);
+ s.recentPhotos=15;assert.equal((await call({mode:'photo_start',token})).status,429,'15 an hour');s.recentPhotos=0;
+ s.photoCount=30;assert.equal((await call({mode:'photo_start',token})).status,429,'30 per move');s.photoCount=0;
+ s.job.status='completed';assert.equal((await call({mode:'photo_start',token})).status,400);assert.equal((await (await call({mode:'photo_info',token})).json()).open,false)});

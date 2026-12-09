@@ -17,6 +17,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 //  * office {kind:'reminder'} sends the day-before reminder now; {mode:'schedule',which:'review'|'premove'} switches.
 //  * {mode:'problem'} from the customer's problem page (link code, no login): saved in job_complaints and emailed
 //    to the office inbox with the customer as reply-to.
+//  * {mode:'photo_info'|'photo_start'|'photo_done'} from the customer's "Send us photos" page (link code, no login).
 // The gateway JWT check is off (config.toml) because cron and customers have no login; every mode checks its own key.
 //  * Day-before TEXT (Twilio, same secrets as movers-sms-admin): scheduled with the reminders, or office {channel:'text'}.
 //  * {mode:'on_the_way',eta_minutes} from the job's crew leader (or office): "your crew is on the way, about N minutes".
@@ -32,8 +33,8 @@ function platformKey(kind:'public'|'secret'){
 function allowed(origin:string){return origin==='https://app.themoverz.com'||origin==='https://the-movers-login-dev.vercel.app'||/^https:\/\/the-movers-login-[a-z0-9]+-the-movers\.vercel\.app$/.test(origin)||/^https:\/\/the-movers-[a-z0-9]+-the-movers\.vercel\.app$/.test(origin)}
 const uuid=(x:unknown)=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-/** Text with **bold** marks -> safe HTML. */
-export const rich=(s:string)=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+/** Text with **bold** marks -> safe HTML; line breaks are kept (the inventory list). */
+export const rich=(s:string)=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
 const plain=(s:string)=>s.replace(/\*\*/g,'');
 export const dollars=(c:number|null|undefined,cents=false)=>{const v=Number(c??0)/100;return '$'+v.toLocaleString('en-US',{minimumFractionDigits:cents||v%1?2:0,maximumFractionDigits:2})};
 const hours=(m:number)=>String(Math.round(m/60*100)/100);
@@ -56,7 +57,7 @@ export function withUnit(address:string,unit:string|null){
  return parts.length>=3?[parts[0].trim(),`UNIT ${u}`,...parts.slice(1).map(p=>p.trim())].join(', '):`${a}, UNIT ${u}`;
 }
 
-type Job={id:string;company_id:string;status:string;service_type?:string|null;customer_id:string|null;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;pick_up_address:string;drop_off_address:string;crew_size:number;pricing_model:string;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;deposit_required_cents:number|null;minimum_minutes:number;billing_increment_minutes:number};
+type Job={id:string;company_id:string;status:string;service_type?:string|null;customer_id:string|null;customer_name:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;pick_up_address:string;drop_off_address:string;crew_size:number;pricing_model:string;hourly_rate_cents:number|null;flat_rate_cents:number|null;service_charge_cents:number|null;deposit_required_cents:number|null;minimum_minutes:number;billing_increment_minutes:number;inventory?:string|null};
 type Stop={position:number;kind:string;address:string;unit:string|null};
 type Line={name:string;quantity:number;total_cents:number};
 export type Kind='estimate'|'proposal'|'review'|'reminder';
@@ -220,6 +221,8 @@ export function maximumParagraph(job:Pick<Job,'pricing_model'|'flat_rate_cents'>
  return m.type==='binding'
   ?`**TYPE OF PROPOSAL- BINDING.** The most you will be required to pay is **${dollars(m.max_cents,true)}** (the flat rate${lines.length?' plus the additional items listed':''}), not counting the 3% card fee if you choose to pay by card.`
   :`**TYPE OF PROPOSAL- NOT-TO-EXCEED.** You pay only for the actual time used, and the most you will be required to pay is **${dollars(m.max_cents,true)}**, not counting the 3% card fee if you choose to pay by card.`}
+/** The office's inventory text as tidy lines (blank lines dropped, at most 200 lines). */
+export const inventoryLines=(t:string|null|undefined)=>(t??'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,200);
 /** The email body as paragraphs with **bold** marks (the proposal's copy is also shown on the agreement page). */
 export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Line[],terms:string,updated:boolean,firstName='',hourlyMaxCents=1000000):Content{
  const p:string[]=[];
@@ -247,6 +250,8 @@ export function buildContent(kind:Kind,job:Job,name:string,stops:Stop[],lines:Li
   p.push(`This ${svc?'job':'move'} should be completed by a **${job.crew_size}-MAN** crew @ **${dollars(job.hourly_rate_cents)}/HR**${sc>0?` plus a **${dollars(sc)} SERVICE CHARGE**`:''}. A **${hours(job.minimum_minutes)}-HOUR** minimum is required, any additional time will be billed in **${job.billing_increment_minutes}-MINUTE** increments. ${dep}`)}
  if(lines.length)p.push(`**ADDITIONAL ITEMS-** ${lines.map(l=>`${Number(l.quantity)} ${l.name.toUpperCase()} (${dollars(l.total_cents)})`).join(', ')}`);
  p.push(maximumParagraph(job,lines,hourlyMaxCents));
+ // Inventory list (owner 2026-12-09): in the Written Proposal, so the customer agrees to the items it covers.
+ if(kind==='proposal'){const inv=inventoryLines(job.inventory);if(inv.length)p.push('**INVENTORY (THE ITEMS THIS PROPOSAL COVERS)-**\n'+inv.join('\n'))}
  if(kind==='proposal')p.push('**ATTACHED-** The TX DMV "Rights and Responsibilities" pamphlet and our **HOUSEHOLD GOOD CARRIER LIMITATION OF LIABILITY** (Terms & Conditions). Please read both. On moving day you will be asked to initial that you received them.');
  return {kind,updated,paragraphs:p,terms:kind==='proposal'?terms.replace(/\r/g,'').split('\n').map(t=>t.trim()):[],...(svc?{service:svc}:{})};
 }
@@ -262,7 +267,7 @@ const page=(inner:string)=>`<!DOCTYPE html><html lang="en"><body style="margin:0
 ${inner}
 </td></tr></table></td></tr></table></body></html>`;
 
-export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl:string|null=null){
+export function buildEmail(c:Content,site:string,agreeUrl:string|null,problemUrl:string|null=null,photosUrl:string|null=null){
  const base=c.kind==='review'?'Thank you for moving with The Movers!':c.kind==='reminder'?'Your move is coming up! Getting ready checklist':c.kind==='proposal'?(c.updated?'Updated Written Proposal':'Written Proposal'):(c.updated?'Updated Moving Estimate':'Moving Estimate from The Movers');
  const subject=c.service&&(c.kind==='proposal'||c.kind==='estimate')?`${base} (${SERVICE_WORDS[c.service][1]})`:base;
  const banner=`<img src="${esc(site)}${BANNER[c.kind][0]}" alt="${esc(BANNER[c.kind][1])}" width="600" style="display:block;width:600px;max-width:100%;height:auto;border:0;margin:0 0 24px 0;border-radius:6px;">`;
@@ -287,7 +292,12 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
    :agreeUrl?button(agreeUrl,'I have read and agree to the terms','#dba931','#1a3041')+P('<b>*** PLEASE CLICK THE BUTTON ABOVE, OR RESPOND TO THIS EMAIL, TO CONFIRM THAT YOU HAVE READ AND AGREE TO THE TERMS ***</b>')
    +P('On the next page you can also choose to get <b>text reminders</b> about your move (optional).','font-size:14px;color:#555555;')
    :P('Ready to book, or have questions? Just reply to this email or call <b>469-200-6699</b>.');
-  body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree;
+  // Customer photos (owner 2026-12-09): a box under the booking button.
+  const photos=photosUrl?`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 18px 0;"><tr><td style="background:#f5f7f9;border-left:4px solid #1a3041;border-radius:6px;padding:16px 18px;">
+<p style="margin:0 0 6px 0;font-size:16px;"><b>Have large or special items?</b></p>
+<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;">A piano, gun safe, artwork or furniture you're not sure about? Send us photos so we bring the right crew and equipment.</p>
+${button(photosUrl,'Send us photos','#1a3041','#ffffff')}</td></tr></table>`:'';
+  body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree+photos;
  }
  const html=page(banner+body+P('<b>THANK YOU FOR CHOOSING THE MOVERS</b>','margin-top:18px;')+signature(site));
  const text=c.kind==='reminder'
@@ -298,7 +308,8 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
    agreeUrl&&c.kind==='estimate'?`Ready to book? Reserve your spot here: ${agreeUrl}
 Agree to our terms and pay your deposit by card. Your move is booked as soon as the deposit is paid.
 Questions first? Reply to this email or call 469-200-6699.`
-   :agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.'];
+   :agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.',
+   ...(photosUrl?['','Have large or special items (a piano, gun safe, artwork)? Send us photos here: '+photosUrl]:[])];
  return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains',ADDRESS,'469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
 }
 
@@ -371,9 +382,18 @@ async function sendForJob(admin:Admin,resendKey:string,companyId:string,jobId:st
   const ins=await admin.from('customer_feedback_links').insert({token_hash:linkHash,company_id:companyId,job_id:job.id});
   if(ins.error)return {status:500,body:{error:'Could not prepare the problem-report link. Nothing was sent.'}};
  }
- const mail=buildEmail(content,site,agreeUrl,problemUrl);
+ // "Send us photos" link in estimates and Written Proposals (owner 2026-12-09).
+ let photosUrl:string|null=null,photoHash:string|null=null;
+ if(kind==='estimate'||kind==='proposal'){
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));photoHash=await sha256hex(token);
+  const ins=await admin.from('customer_photo_links').insert({token_hash:photoHash,company_id:companyId,job_id:job.id});
+  if(ins.error){if(proposalId)await admin.from('job_proposals').delete().eq('id',proposalId);return {status:500,body:{error:'Could not prepare the photo link. Nothing was sent.'}}}
+  photosUrl=site+'?photos='+token;
+ }
+ const mail=buildEmail(content,site,agreeUrl,problemUrl,photosUrl);
  const sent=await resend(resendKey,{from:env('CUSTOMER_EMAIL_FROM')||'The Movers <move@themoverz.com>',to:[to],reply_to:env('CUSTOMER_REPLY_TO')||'move@themoverz.com',subject:mail.subject,html:mail.html,text:mail.text,...(attachments?{attachments}:{})});
  const body=await sent.json().catch(()=>({}));
+ if(!sent.ok&&photoHash)await admin.from('customer_photo_links').delete().eq('token_hash',photoHash);
  if(!sent.ok&&proposalId)await admin.from('job_proposals').delete().eq('id',proposalId);
  if(!sent.ok&&linkHash)await admin.from('customer_feedback_links').delete().eq('token_hash',linkHash);
  await admin.from('customer_emails').insert({company_id:companyId,job_id:job.id,customer_id:job.customer_id,to_email:to,kind,reason,subject:mail.subject,status:sent.ok?'sent':'failed',provider_id:body?.id??null,error:sent.ok?null:String(body?.message??sent.status).slice(0,500),sent_by:sentBy});
@@ -441,6 +461,67 @@ async function sendWorkOrder(admin:Admin,resendKey:string,companyId:string,jobId
  return {status:200,body:{ok:true,to,subject:mail.subject}};
 }
 
+// ---- Customer photos (owner 2026-12-09): the "Send us photos" link in estimate and Written Proposal emails opens a
+// page (?photos=<code>, no login). The phone shrinks each photo, asks 'photo_start' for a one-time upload slot in the
+// job's customer/ folder, uploads straight to storage, then 'photo_done' checks the file really is a photo and saves
+// it on the job (category 'customer'). At most 30 per move and 15 an hour; the office gets one email per batch.
+export const PHOTO_MAX=30;
+const PHOTO_BYTES=8_000_000;
+const BAD_PHOTO_LINK='This photo link is not valid. Please text or email your photos to The Movers, or call 469-200-6699.';
+export function buildPhotoAlert(name:string,moveDate:string,site:string){
+ const subject=`Customer photos: ${name} (move ${mdy(moveDate)})`;
+ const html=page(`<img src="${esc(site)}brand/logo-email.png" alt="The Movers" width="130" style="display:block;width:130px;height:auto;border:0;margin:0 0 20px 0;">
+${P(`<b>${esc(name)}</b> sent photos for the move on <b>${esc(mdy(moveDate))}</b>.`)}
+${button(site,'Open The Movers app','#1a3041','#ffffff')}
+${P('Open the estimate or job: the photos are under Photos, marked "From customer". You get one email per batch of photos.','font-size:13px;color:#666666;')}`);
+ return {subject,html,text:[subject,'','Open the estimate or job in The Movers app to see them (Photos, "From customer"): '+site].join('\n')};
+}
+async function customerPhotos(admin:Admin,resendKey:string,data:Record<string,unknown>,site:string):Promise<Result>{
+ const bad={status:400,body:{error:BAD_PHOTO_LINK}};
+ const token=String(data.token??'');
+ if(!/^[A-Za-z0-9_-]{32,100}$/.test(token))return bad;
+ const link=await admin.from('customer_photo_links').select('company_id,job_id').eq('token_hash',await sha256hex(token)).maybeSingle();
+ if(link.error||!link.data)return bad;
+ const {company_id,job_id}=link.data as {company_id:string;job_id:string};
+ const jr=await admin.from('jobs').select('status,move_date,customer_id,customer_name').eq('company_id',company_id).eq('id',job_id).single();
+ if(jr.error||!jr.data)return bad;
+ const job=jr.data as {status:string;move_date:string;customer_id:string|null;customer_name:string};
+ const open=['estimate','booked','in_progress'].includes(job.status);
+ const mine=()=>admin.from('job_photos').select('id',{count:'exact',head:true}).eq('company_id',company_id).eq('job_id',job_id).eq('category','customer');
+ const count=(await mine()).count??0;
+ if(data.mode==='photo_info'){
+  const cr=job.customer_id?await admin.from('customers').select('first_name').eq('company_id',company_id).eq('id',job.customer_id).maybeSingle():{data:null};
+  return {status:200,body:{ok:true,first_name:(cr.data as {first_name?:string}|null)?.first_name||job.customer_name.split(' ')[0],move_date:job.move_date,count,max:PHOTO_MAX,open}};
+ }
+ if(!open)return {status:400,body:{error:'This move is no longer taking photos. Please call The Movers at 469-200-6699.'}};
+ if(count>=PHOTO_MAX)return {status:429,body:{error:`You have sent the most photos we can take for one move (${PHOTO_MAX}). Thank you!`}};
+ const prefix=`${company_id}/${job_id}/customer/`;
+ if(data.mode==='photo_start'){
+  const recent=(await mine().gte('created_at',new Date(Date.now()-3600000).toISOString())).count??0;
+  if(recent>=15)return {status:429,body:{error:'That is a lot of photos at once. Please wait an hour, or call us at 469-200-6699.'}};
+  const path=prefix+crypto.randomUUID()+'.jpg';
+  const slot=await admin.storage.from('job-photos').createSignedUploadUrl(path);
+  if(slot.error||!slot.data)return {status:502,body:{error:'The photo could not be sent right now. Please try again.'}};
+  return {status:200,body:{ok:true,path,upload_token:slot.data.token}};
+ }
+ const path=String(data.path??'');
+ if(!path.startsWith(prefix)||!/^[0-9a-f-]{36}\.jpg$/.test(path.slice(prefix.length)))return {status:400,body:{error:'The photo could not be saved. Please try again.'}};
+ const file=await admin.storage.from('job-photos').download(path);
+ if(file.error||!file.data)return {status:400,body:{error:'The photo did not arrive. Please try again.'}};
+ const bytes=new Uint8Array(await file.data.arrayBuffer());
+ if(bytes.length<100||bytes.length>PHOTO_BYTES||bytes[0]!==0xFF||bytes[1]!==0xD8){
+  await admin.storage.from('job-photos').remove([path]);
+  return {status:400,body:{error:'Only photos can be sent here.'}};
+ }
+ const ins=await admin.from('job_photos').insert({company_id,job_id,object_path:path,category:'customer',uploaded_by:null,taken_at:new Date().toISOString()});
+ if(ins.error)return (ins.error as {code?:string}).code==='23505'?{status:200,body:{ok:true,count}}:{status:500,body:{error:'The photo could not be saved. Please try again.'}};
+ // One office email per batch: only for the first customer photo in 30 minutes.
+ const batch=(await mine().gte('created_at',new Date(Date.now()-1800000).toISOString())).count??0;
+ if(batch<=1){const mail=buildPhotoAlert(job.customer_name,job.move_date,site);
+  await resend(resendKey,{from:env('CUSTOMER_EMAIL_FROM')||'The Movers <move@themoverz.com>',to:[office()],subject:mail.subject,html:mail.html,text:mail.text}).catch(()=>null)}
+ return {status:200,body:{ok:true,count:count+1}};
+}
+
 export async function handler(req:Request){
  const origin=req.headers.get('origin')??'';
  const headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS'};
@@ -500,6 +581,12 @@ export async function handler(req:Request){
    const email=(cr.data?.email??'').trim();
    await resend(resendKey,{from:env('CUSTOMER_EMAIL_FROM')||'The Movers <move@themoverz.com>',to:[office()],...(email?{reply_to:email}:{}),subject:mail.subject,html:mail.html,text:mail.text}).catch(()=>null);
    return reply({ok:true});
+  }
+
+  // 2b. Customer photos (no login; the link code from an estimate or Written Proposal email).
+  if(data.mode==='photo_info'||data.mode==='photo_start'||data.mode==='photo_done'){
+   if(!origin)return reply({error:'Not allowed'},403);
+   const r=await customerPhotos(admin,resendKey,data,siteOf(origin));return reply(r.body,r.status);
   }
 
   // 3. Office requests: signed-in owner or office admin of the company.

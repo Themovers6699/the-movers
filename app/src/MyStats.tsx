@@ -7,7 +7,7 @@ import {attendanceLabel,BONUS_AT,BONUS_DOLLARS,dayRange,onTimeTone,percent,POINT
 import {PointsBar,PointsHistory} from './CrewPoints';
 
 type Event={id:string;day:string;kind:AttendanceKind;job_label:string|null;note:string};
-type StatJob={job_id:string;move_date:string;customer_name:string;on_time:boolean|null;complaint:boolean;damage_note:string|null};
+type StatJob={job_id:string;move_date:string;customer_name:string|null;on_time:boolean|null;complaint:boolean;damage_note:string|null};
 const TONE={good:'kpi-good',watch:'kpi-watch',bad:'kpi-bad',none:''};
 
 /** Crew: my own numbers for a date range (never anyone else's). */
@@ -53,7 +53,7 @@ export default function MyStats({companyId,userId,timezone='America/Chicago'}:{c
     <div><span>Days off</span><b>{s.days_off}</b><small>approved</small></div>
    </div>
    {events.length>0&&<><h3>Attendance</h3><ul className="plainlist">{events.map(ev=><li key={ev.id}><span className={'badge '+(ev.kind==='no_show'?'badge-off':'badge-pending')}>{attendanceLabel(ev.kind)}</span> {shortDate(ev.day)}{ev.job_label?` · ${ev.job_label}`:''}{ev.note?<small className="muted"> · {ev.note}</small>:null}</li>)}</ul></>}
-   {jobs.length>0&&<><h3>My jobs</h3><ul className="plainlist">{jobs.map(j=><li key={j.job_id}>{shortDate(j.move_date)} · {j.customer_name}{' '}
+   {jobs.length>0&&<><h3>My jobs</h3><ul className="plainlist">{jobs.map(j=><li key={j.job_id}>{shortDate(j.move_date)} · {j.customer_name??'Customer name hidden'}{' '}
     {j.on_time!==null&&<span className={'badge '+(j.on_time?'badge-on':'badge-off')}>{j.on_time?'On time':'Late'}</span>}{j.complaint&&<span className="badge badge-off">Complaint</span>}{j.damage_note&&<span className="badge badge-pending">Damage note</span>}</li>)}</ul></>}
   </>}
  </section>;

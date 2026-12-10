@@ -1229,6 +1229,44 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261210000000_p
   assert.deepEqual(det.proposal,{type:'not_to_exceed',max_cents:1000000},'the crew contract gets the label and maximum')});
 }
 
+// Crew privacy after the move (owner request 2026-12-09)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210030000_crew_privacy.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210030000_crew_privacy.sql',import.meta.url),'utf8'));
+{
+ const jDone=uuid(1700),jRecent=uuid(1701),jCancelPast=uuid(1702),jCancelSoon=uuid(1703);
+ const d=(await db.query('select app_private.company_today($1)::text t,(app_private.company_today($1)-1)::text y,(app_private.company_today($1)+2)::text n',[company])).rows[0];
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents,actual_start_at,actual_end_at) VALUES
+  ('${jDone}','${company}','${customer}','Done Customer','${d.t}','08:00','1 A','2 B','residential','completed',2,'hourly',11000,12000,5000,34000,now()-interval '5 hours',now()-interval '61 minutes'),
+  ('${jRecent}','${company}','${customer}','Recent Customer','${d.t}','08:00','1 A','2 B','residential','completed',2,'hourly',11000,12000,5000,34000,now()-interval '3 hours',now()-interval '20 minutes'),
+  ('${jCancelPast}','${company}','${customer}','Cancelled Past','${d.y}','08:00','1 A','2 B','residential','cancelled',2,'hourly',11000,12000,5000,34000,NULL,NULL),
+  ('${jCancelSoon}','${company}','${customer}','Cancelled Soon','${d.n}','08:00','1 A','2 B','residential','cancelled',2,'hourly',11000,12000,5000,34000,NULL,NULL);
+  INSERT INTO public.job_assignments VALUES('${company}','${jDone}','${lead}','Leader'),('${company}','${jRecent}','${lead}','Leader'),('${company}','${jCancelPast}','${lead}','Leader'),('${company}','${jCancelSoon}','${lead}','Leader');
+  INSERT INTO public.job_signatures(company_id,job_id,page,mark,signer_name,image,page_text,signed_by) VALUES
+   ('${company}','${jDone}','order','signature','Done Customer','data:image/png;base64,${'A'.repeat(120)}','Work order page text','${lead}'),
+   ('${company}','${jRecent}','order','signature','Recent Customer','data:image/png;base64,${'A'.repeat(120)}','Work order page text','${lead}');`);
+ const ids=[jDone,jRecent,jCancelPast,jCancelSoon];
+ const listed=async user=>(await asUser(user,'select id from public.crew_jobs($1,$2::date-3,$2::date+5)',[company,d.t])).rows.map(r=>r.id).filter(x=>ids.includes(x)).sort();
+ await test('Crew privacy: a finished job disappears for the crew 1 hour after finishing; a cancelled one after its date; the office keeps all',async()=>{
+  assert.deepEqual(await listed(lead),[jRecent,jCancelSoon].sort());
+  assert.deepEqual(await listed(owner),[...ids].sort(),'the office still sees everything');
+  await assert.rejects(asUser(lead,'select public.crew_job_detail($1,$2)',[company,jDone]),/not assigned to you/);
+  assert.ok((await asUser(lead,'select public.crew_job_detail($1,$2) d',[company,jRecent])).rows[0].d.customer,'still there within the hour');
+  assert.equal((await asUser(lead,'select count(*)::int n from public.jobs where id=$1',[jDone])).rows[0].n,0,'not through the table either');
+  assert.equal((await asUser(lead,'select count(*)::int n from public.job_stops where job_id=$1',[jDone])).rows[0].n,0)});
+ await test('Crew privacy: crew leaders lose the signed pages with the job; finishing without a time hides it at once',async()=>{
+  assert.equal((await asUser(lead,'select count(*)::int n from public.job_signatures where job_id=$1',[jRecent])).rows[0].n,1);
+  assert.equal((await asUser(lead,'select count(*)::int n from public.job_signatures where job_id=$1',[jDone])).rows[0].n,0);
+  assert.equal((await asUser(owner,'select count(*)::int n from public.job_signatures where job_id=$1',[jDone])).rows[0].n,1,'office keeps them');
+  await db.query('update public.jobs set actual_end_at=NULL where id=$1',[jRecent]);
+  assert.equal((await asUser(lead,'select count(*)::int n from public.job_signatures where job_id=$1',[jRecent])).rows[0].n,0);
+  await db.query("update public.jobs set actual_end_at=now()-interval '20 minutes' where id=$1",[jRecent])});
+ await test('Crew privacy: "My stats" lists the crew member\'s finished jobs without customer names; the office sees the names',async()=>{
+  const mine=(await asUser(lead,'select job_id,customer_name from public.employee_stat_jobs($1,$2,$3::date-1,$3::date+1)',[company,lead,d.t])).rows.filter(r=>ids.includes(r.job_id));
+  assert.equal(mine.length,2);assert.ok(mine.every(r=>r.customer_name===null));
+  const office=(await asUser(owner,'select job_id,customer_name from public.employee_stat_jobs($1,$2,$3::date-1,$3::date+1)',[company,lead,d.t])).rows.filter(r=>ids.includes(r.job_id));
+  assert.deepEqual(office.map(r=>r.customer_name).sort(),['Done Customer','Recent Customer'])});
+}
+
 // Inventory list and photos on estimates and jobs (owner request 2026-12-09)
 await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));

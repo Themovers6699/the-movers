@@ -41,7 +41,7 @@ export default function CustomerPhotos({token}:{token:string}){
   :!info?<p>Loading…</p>
   :!info.open?<p>This move is no longer taking photos. Please call us at <Phone/>.</p>
   :<div className="problemform">
-    <p>Hi {info.first_name}, photos of the rooms and items you are moving on {mdy(info.move_date)} help us plan your move. Have a piano, gun safe, artwork or other special items? Include photos of those too, so we bring the right crew and equipment.</p>
+    <p>Hi {info.first_name}, please upload photos here if you're inquiring about a flat rate quote or are concerned about a specific item you need moved.</p>
     {sent>0&&<p className="agreed">✓ Thank you! {sent} photo{sent===1?'':'s'} received. You can send more anytime.</p>}
     {left>0?<label className="primary camerabtn">📷 {busy||'Choose or take photos'}<input ref={input} type="file" accept="image/*" multiple hidden disabled={!!busy} onChange={e=>upload(e.target.files)}/></label>
      :<p className="muted">You have sent the most photos we can take for one move ({info.max}). Thank you!</p>}

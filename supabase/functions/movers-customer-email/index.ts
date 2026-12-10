@@ -295,7 +295,7 @@ ${problemUrl?button(problemUrl,'Click to message us directly','#dba931','#1a3041
   // Customer photos (owner 2026-12-09): a box under the booking button.
   const photos=photosUrl?`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 18px 0;"><tr><td style="background:#f5f7f9;border-left:4px solid #1a3041;border-radius:6px;padding:16px 18px;">
 <p style="margin:0 0 6px 0;font-size:16px;"><b>Upload photos</b></p>
-<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;">Photos of the rooms and items you are moving help us plan your move. Have a piano, gun safe, artwork or other special items? Include photos of those too, so we bring the right crew and equipment.</p>
+<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;">Please upload photos here if you're inquiring about a flat rate quote or are concerned about a specific item you need moved.</p>
 ${button(photosUrl,'Upload photos','#1a3041','#ffffff')}</td></tr></table>`:'';
   body=c.paragraphs.map(x=>P(rich(x))).join('\n')+termsHtml+agree+photos;
  }
@@ -309,7 +309,7 @@ ${button(photosUrl,'Upload photos','#1a3041','#ffffff')}</td></tr></table>`:'';
 Agree to our terms and pay your deposit by card. Your move is booked as soon as the deposit is paid.
 Questions first? Reply to this email or call 469-200-6699.`
    :agreeUrl?`To confirm that you have read and agree to the terms, open: ${agreeUrl}\n(or simply respond to this email)\nOn that page you can also choose to get text reminders about your move (optional).`:'Ready to book, or have questions? Reply to this email or call 469-200-6699.',
-   ...(photosUrl?['','Upload photos of the rooms and items you are moving, including any special items (a piano, gun safe, artwork): '+photosUrl]:[])];
+   ...(photosUrl?['',"Please upload photos here if you're inquiring about a flat rate quote or are concerned about a specific item you need moved: "+photosUrl]:[])];
  return {subject,html,text:[...text,'','THANK YOU FOR CHOOSING THE MOVERS','','The Movers · Our Faith Can Move Mountains',ADDRESS,'469-200-6699 · move@themoverz.com · www.themoverz.com'].join('\n')};
 }
 

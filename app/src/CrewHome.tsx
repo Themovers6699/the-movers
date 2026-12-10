@@ -4,6 +4,7 @@ import {errorText} from './access';
 import {formatWindow} from './windows';
 import {formatPhone} from './phone';
 import CrewJob from './CrewJob';
+import JobTexts from './JobTexts';
 import {toDo,type MyItem} from './MyTraining';
 import {mapsUrl,telUrl,stopDetails,dayLabel,STATUS_LABELS,SERVICE_LABELS} from './crew';
 
@@ -26,18 +27,21 @@ export default function CrewHome({companyId,userId,timezone='America/Chicago',on
  const [training,setTraining]=useState(0);
  // Reminder only (owner decision): unfinished required training never blocks the crew's jobs.
  useEffect(()=>{let live=true;Promise.resolve(supabase.rpc('my_training',{target_company:companyId})).then(r=>{if(live&&!r.error)setTraining(toDo((r.data??[]) as MyItem[]))}).catch(()=>{});return()=>{live=false}},[companyId]);
- const [jobs,setJobs]=useState<JobRow[]>([]),[showPast,setShowPast]=useState(false),[openId,setOpenId]=useState<string|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+ const [jobs,setJobs]=useState<JobRow[]>([]),[openId,setOpenId]=useState<string|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{let live=true;setLoading(true);setError('');
-  Promise.resolve(supabase.rpc('crew_jobs',{target_company:companyId,from_date:showPast?addDays(today,-60):addDays(today,-1),to_date:addDays(today,120)}))
-   .then(r=>{if(!live)return;if(r.error)throw r.error;setJobs((r.data??[]) as JobRow[])}).catch((e:unknown)=>{if(live)setError(errorText(e,'Could not load your jobs.'))}).finally(()=>{if(live)setLoading(false)});
-  return()=>{live=false}},[companyId,showPast,revision,today]);
- useEffect(()=>{const fn=()=>setRevision(n=>n+1);window.addEventListener('focus',fn);return()=>window.removeEventListener('focus',fn)},[]);
+  Promise.resolve(supabase.rpc('crew_jobs',{target_company:companyId,from_date:addDays(today,-1),to_date:addDays(today,120)}))
+   .then(r=>{if(!live)return;if(r.error)throw r.error;const rows=(r.data??[]) as JobRow[];setJobs(rows);setOpenId(o=>o&&!rows.some(x=>x.id===o)?null:o)}).catch((e:unknown)=>{if(live)setError(errorText(e,'Could not load your jobs.'))}).finally(()=>{if(live)setLoading(false)});
+  return()=>{live=false}},[companyId,revision,today]);
+ // Refresh on return to the app and every minute, so a finished job leaves the list on time.
+ useEffect(()=>{const fn=()=>setRevision(n=>n+1);window.addEventListener('focus',fn);const t=setInterval(fn,60000);return()=>{window.removeEventListener('focus',fn);clearInterval(t)}},[]);
 
  if(openId)return <CrewJob companyId={companyId} jobId={openId} userId={userId} onBack={()=>{setOpenId(null);setRevision(n=>n+1)}}/>;
- const visible=jobs.filter(j=>showPast||j.move_date>=today||j.status==='in_progress');
+ // No past jobs for crew (owner 2026-12-09): finished jobs disappear 1 hour after the crew finishes (enforced by the database).
+ const visible=jobs.filter(j=>j.move_date>=today||j.status==='in_progress');
  return <section className="panel crew">
-  <div className="sectionheading"><h2>My jobs</h2><label className="inlinecheck"><input type="checkbox" checked={showPast} onChange={e=>setShowPast(e.target.checked)}/>Show past</label></div>
+  <div className="sectionheading"><h2>My jobs</h2></div>
   {training>0&&<div className="trainingbanner" role="status"><span aria-hidden="true">📚</span><span>You have <b>{training}</b> required training item{training===1?'':'s'} to finish.</span>{onOpenTraining&&<button type="button" className="primary" onClick={onOpenTraining}>Open training</button>}</div>}
+  <JobTexts companyId={companyId}/>
   {error&&<p role="alert" className="error">{error}</p>}
   {loading?<p>Loading your jobs…</p>:!visible.length?<div className="empty"><h3>No jobs assigned yet.</h3><p>The office will assign you to jobs. They appear here as soon as they do.</p></div>:
   <div className="crewlist">{visible.map(j=><button type="button" key={j.id} className={'crewcard status-'+j.status+(j.move_date===today&&j.status!=='cancelled'?' today':'')} onClick={()=>setOpenId(j.id)}>

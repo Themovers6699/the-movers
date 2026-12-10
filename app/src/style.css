@@ -647,3 +647,11 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .compactcal .dateday.selected .daynum{color:#1a3041}
 .compactday{margin-top:14px;border:2px solid #dba931;background:#fffbf0}
 @media (max-width:560px){.compactcal .dateday{min-height:58px}.compactcal .upcards{grid-template-columns:1fr}.compactday h3{flex-wrap:wrap}}
+/* Crew job texts agreement (owner 2026-12-09) */
+.jobtexts{border:2px solid #dba931;background:#fffbf0;border-radius:12px;padding:14px 16px;margin:0 0 14px}
+.jobtexts h3{margin:0 0 6px;color:#1a3041;font-size:17px}
+.jobtexts p{margin:0 0 8px}
+.jobtexts .small{font-size:12px;line-height:1.45}
+.jobtexts .primary{width:100%;max-width:320px}
+.jobtexts.on{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid #d5dee5;background:#f5f7f9;padding:8px 12px;font-size:14px}
+.jobtexts.on .linkbtn{margin-left:auto}

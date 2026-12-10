@@ -6,8 +6,8 @@ import StatsRange,{useStatsRange} from './StatsRange';
 import {attendanceLabel,BONUS_AT,BONUS_DOLLARS,dayRange,onTimeTone,percent,POINT_RULES,signed,type AttendanceKind,type PointsEntry,type PointsRow,type StatRow} from './stats';
 import {PointsBar,PointsHistory} from './CrewPoints';
 
-type Event={id:string;day:string;kind:AttendanceKind;job_label:string|null;note:string};
-type StatJob={job_id:string;move_date:string;customer_name:string;on_time:boolean|null;complaint:boolean;damage_note:string|null};
+type Event={id:string;day:string;kind:AttendanceKind;job_label?:string|null;note:string};
+type StatJob={job_id:string;move_date:string;customer_name:string|null;on_time:boolean|null;complaint:boolean;damage_note:string|null};
 const TONE={good:'kpi-good',watch:'kpi-watch',bad:'kpi-bad',none:''};
 
 /** Crew: my own numbers for a date range (never anyone else's). */
@@ -16,7 +16,8 @@ export default function MyStats({companyId,userId,timezone='America/Chicago'}:{c
  const [s,setS]=useState<StatRow|null>(null),[events,setEvents]=useState<Event[]>([]),[jobs,setJobs]=useState<StatJob[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let live=true;setLoading(true);setError('');
   Promise.all([supabase.rpc('my_stats',{target_company:companyId,from_date:from,to_date:to}),
-   supabase.from('attendance_events').select('id,day,kind,job_label,note').eq('company_id',companyId).eq('user_id',userId).gte('day',from).lte('day',to).order('day',{ascending:false}),
+   // Own attendance without the job label (customer name): crew privacy, owner 2026-12-09.
+   supabase.rpc('my_attendance',{target_company:companyId,from_date:from,to_date:to}),
    supabase.rpc('employee_stat_jobs',{target_company:companyId,target_user:userId,from_date:from,to_date:to})])
    .then(([a,b,c])=>{if(!live)return;const bad=[a,b,c].find(r=>r.error);if(bad)throw bad.error;
     setS(((a.data??[]) as StatRow[])[0]??null);setEvents((b.data??[]) as Event[]);setJobs((c.data??[]) as StatJob[])})
@@ -53,7 +54,7 @@ export default function MyStats({companyId,userId,timezone='America/Chicago'}:{c
     <div><span>Days off</span><b>{s.days_off}</b><small>approved</small></div>
    </div>
    {events.length>0&&<><h3>Attendance</h3><ul className="plainlist">{events.map(ev=><li key={ev.id}><span className={'badge '+(ev.kind==='no_show'?'badge-off':'badge-pending')}>{attendanceLabel(ev.kind)}</span> {shortDate(ev.day)}{ev.job_label?` · ${ev.job_label}`:''}{ev.note?<small className="muted"> · {ev.note}</small>:null}</li>)}</ul></>}
-   {jobs.length>0&&<><h3>My jobs</h3><ul className="plainlist">{jobs.map(j=><li key={j.job_id}>{shortDate(j.move_date)} · {j.customer_name}{' '}
+   {jobs.length>0&&<><h3>My jobs</h3><ul className="plainlist">{jobs.map(j=><li key={j.job_id}>{shortDate(j.move_date)} · {j.customer_name??'Customer name hidden'}{' '}
     {j.on_time!==null&&<span className={'badge '+(j.on_time?'badge-on':'badge-off')}>{j.on_time?'On time':'Late'}</span>}{j.complaint&&<span className="badge badge-off">Complaint</span>}{j.damage_note&&<span className="badge badge-pending">Damage note</span>}</li>)}</ul></>}
   </>}
  </section>;

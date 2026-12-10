@@ -37,6 +37,17 @@ export async function handler(req:Request){
  const done=await admin.rpc('finish_customer_text',{text_id:textId,message_sid:messageSid,new_status:status,provider_error:params.get('ErrorCode')});
  if(done.error)return new Response('Try again',{status:503});return xml();
  }
+ // Delivery updates for crew job texts, sent with ?crew_text_id=<crew_texts.id>.
+ const crewTextId=incoming.searchParams.get('crew_text_id');
+ if(crewTextId){
+ if(!/^[a-f0-9-]{36}$/i.test(crewTextId))return new Response('Invalid ID',{status:400});
+ const row=await admin.from('crew_texts').select('id,to_phone,provider_sid').eq('id',crewTextId).eq('company_id',company.data.id).single();
+ if(row.error||!row.data||params.get('To')!==row.data.to_phone||(row.data.provider_sid&&row.data.provider_sid!==messageSid))return new Response('Message mismatch',{status:400});
+ const status=params.get('MessageStatus')??params.get('SmsStatus')??'';
+ if(!['accepted','queued','sending','sent','delivered','undelivered','failed'].includes(status))return xml();
+ const done=await admin.rpc('finish_crew_text',{text_id:crewTextId,message_sid:messageSid,new_status:status,provider_error:params.get('ErrorCode')});
+ if(done.error)return new Response('Try again',{status:503});return xml();
+ }
  const id=incoming.searchParams.get('message_id');
  if(id){
  if(!/^[a-f0-9-]{36}$/i.test(id))return new Response('Invalid ID',{status:400});

@@ -22,6 +22,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 //  * Day-before TEXT (Twilio, same secrets as movers-sms-admin): scheduled with the reminders, or office {channel:'text'}.
 //  * {mode:'on_the_way',eta_minutes} from the job's crew leader (or office): "your crew is on the way, about N minutes".
 //  * office {mode:'reply',phone,body[,job_id]}: a typed text to a customer (Messages page or the job's conversation).
+//  * Crew job TEXTS: sent by the 15-minute scheduler (due_crew_texts decides who and which kind); switch which:'crew_text'.
 // Secrets: RESEND_API_KEY (required). Optional: CUSTOMER_EMAIL_FROM, CUSTOMER_REPLY_TO, OFFICE_EMAIL, APP_SITE_URL.
 
 const env=(name:string)=>Deno.env.get(name)??'';
@@ -87,6 +88,54 @@ export function buildOnTheWayText(first:string,eta:number){
  const make=(name:string)=>`The Movers: Hi${name}! Your moving crew is on the way and should arrive in about ${when}. Questions? 469-200-6699. Reply STOP to opt out`;
  const n=first.trim();const named=/^[A-Za-z][A-Za-z' .-]{0,24}$/.test(n)?make(' '+n):'';
  const s=named?smsSegments(named):null;return s&&s.plain&&s.segments===1?named:make('');
+}
+// ---- Crew job texts (owner request 2026-12-09, SCOPE 7e): the day before from 10 AM (right away when assigned less
+// than 24 hours ahead), first job of the person's day only; an UPDATE text when the date or arrival time changes after
+// a text went out, and a "no longer on this job" text when taken off it or the job is cancelled.
+export type CrewTextKind='assignment'|'update'|'removed';
+export type CrewDue={company_id:string;job_id:string;user_id:string;phone:string;kind:CrewTextKind;move_date:string;arrival_time:string|null;arrival_window_end:string|null;customer_name:string};
+/** "7AM", "6:30AM": one hour before the arrival window starts. */
+export function reportTime(arrival:string|null){
+ if(!arrival)return '';const [h,m]=arrival.slice(0,5).split(':').map(Number);const t=((h*60+m-60)%1440+1440)%1440;
+ return shortWindow(`${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`,null);
+}
+/** "John S." from "John Smith"; empty when the name has characters that would make the text Unicode. */
+export function crewCustomer(name:string){
+ const w=name.trim().split(/\s+/).filter(Boolean);if(!w.length)return '';
+ const s=w.length>1?`${w[0]} ${w[w.length-1][0]}.`:w[0];
+ return /^[A-Za-z][A-Za-z' .-]{0,30}$/.test(s)?s:'';
+}
+export function buildCrewText(d:Pick<CrewDue,'kind'|'move_date'|'arrival_time'|'arrival_window_end'|'customer_name'>){
+ const day=new Date(d.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})+' '+mdy(d.move_date).slice(0,5);
+ const who=crewCustomer(d.customer_name),forWho=who?` for ${who}`:'';
+ const end=(x:string)=>x.endsWith('.')?x:x+'.'; // "for Iris F." already ends the sentence
+ if(d.kind==='removed')return `${end(`The Movers: You are no longer on the ${day} job${forWho}`)} Questions? Call the office at 469-200-6699. Reply STOP to opt out`;
+ const report=reportTime(d.arrival_time),w=shortWindow(d.arrival_time,d.arrival_window_end);
+ const when=report?`Report time ${report} (customer arrival ${w}).`:'Report time: the office will confirm.';
+ const head=d.kind==='update'?`The Movers UPDATE: Your job${forWho} is now ${day}.`:end(`The Movers: You are on a job ${day}${forWho}`);
+ return `${head} ${when} Details in the crew app. Reply STOP to opt out`;
+}
+/** Log, then send one crew text through Twilio with a delivery callback. */
+async function sendCrewText(admin:Admin,tw:NonNullable<ReturnType<typeof twilio>>,d:CrewDue):Promise<number>{
+ const body=buildCrewText(d);
+ const ins=await admin.from('crew_texts').insert({company_id:d.company_id,job_id:d.job_id,user_id:d.user_id,to_phone:d.phone,kind:d.kind,move_date:d.move_date,arrival_time:d.arrival_time,body}).select('id').single();
+ if(ins.error||!ins.data)return 500;
+ const id=ins.data.id as string;
+ const done=(sid:string|null,status:string,err:string|null)=>admin.rpc('finish_crew_text',{text_id:id,message_sid:sid,new_status:status,provider_error:err});
+ try{
+  const form=new URLSearchParams({To:d.phone,From:tw.from,Body:body,StatusCallback:env('SUPABASE_URL').replace(/\/$/,'')+'/functions/v1/movers-sms-webhook?crew_text_id='+id});
+  if(tw.service)form.set('MessagingServiceSid',tw.service);
+  const r=await fetch('https://api.twilio.com/2010-04-01/Accounts/'+tw.sid+'/Messages.json',{method:'POST',headers:{Authorization:'Basic '+btoa(tw.sid+':'+tw.token),'Content-Type':'application/x-www-form-urlencoded'},body:form,signal:AbortSignal.timeout(20000)});
+  const remote=await r.json().catch(()=>({}));
+  if(!r.ok){await done(null,'failed',String(remote.code??r.status));return 502}
+  if(typeof remote.sid!=='string'||!/^SM[a-f0-9]{32}$/i.test(remote.sid))return 502;
+  await done(remote.sid,['accepted','queued','sending','sent','delivered'].includes(remote.status)?remote.status:'queued',null);
+  return 200;
+ }catch{
+  // Unknown outcome: left as "reserved" (counts as sent) so nobody gets the same text twice.
+  await admin.from('crew_texts').update({error:'NETWORK_OR_TIMEOUT',updated_at:new Date().toISOString()}).eq('id',id);
+  return 502;
+ }
 }
 type Customer={phone:string;customer_id:string|null;first:string};
 /** Texting permission and STOP checks shared by every customer text. */
@@ -547,6 +596,10 @@ export async function handler(req:Request){
    const site=siteOf(String(data.site??''));const results=[];
    for(const d of (soon.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_day_before',null,site,'reminder')).status);
    if(twilio())for(const d of (texts.data??[]) as {company_id:string;job_id:string}[])results.push((await sendText(admin,d.company_id,d.job_id,'auto_day_before',null)).status);
+   // Crew job texts (owner request 2026-12-09): the database decides who is due, by the owner's rules.
+   const tw=twilio();
+   if(tw){const crew=await admin.rpc('due_crew_texts',{max_rows:50});
+    for(const d of (crew.error?[]:crew.data??[]) as CrewDue[])results.push(await sendCrewText(admin,tw,d))}
    for(const d of (due.data??[]) as {company_id:string;job_id:string}[])results.push((await sendForJob(admin,resendKey,d.company_id,d.job_id,'auto_24h',null,site)).status);
    // Office alert: booked jobs with no truck, less than 24 hours away (owner request 2026-12-07). One email per run.
    const alerts=await admin.rpc('due_truck_alerts',{max_rows:50});
@@ -620,8 +673,8 @@ export async function handler(req:Request){
   if(me.error||!me.data?.active||!['owner','office_admin'].includes(me.data.role))return reply({error:'Office access required'},403);
 
   if(data.mode==='schedule'){
-   const which=['premove','premove_text','truck_alert'].includes(data.which)?data.which:'review';
-   if(which==='premove_text'&&data.enabled===true&&!twilio())return reply({error:'Texting is not set up on this app yet (Twilio settings are missing in Edge Function Secrets).'},503);
+   const which=['premove','premove_text','truck_alert','crew_text'].includes(data.which)?data.which:'review';
+   if((which==='premove_text'||which==='crew_text')&&data.enabled===true&&!twilio())return reply({error:'Texting is not set up on this app yet (Twilio settings are missing in Edge Function Secrets).'},503);
    const r=await admin.rpc('configure_email_schedule',{target_company:data.company_id,which,enabled:data.enabled===true,function_url:url.replace(/\/$/,'')+'/functions/v1/movers-customer-email',site:siteOf(origin)});
    if(r.error)return reply({error:'Could not change the automatic emails setting.'},500);
    return reply({ok:true,enabled:data.enabled===true,result:r.data});

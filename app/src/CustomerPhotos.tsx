@@ -14,7 +14,7 @@ async function call(body:Record<string,unknown>){
 }
 
 /** Public page from the "Send us photos" button in estimate and Written Proposal emails (?photos=<code>). No login.
- *  Owner request 2026-12-09: customers send photos of large or special items; they land on the job, marked
+ *  Owner request 2026-12-09: customers send photos so the office can quote a flat rate and plan for special items; they land on the job, marked
  *  "From customer". Each photo is shrunk on the phone first (faster, and at most about 1 MB). */
 export default function CustomerPhotos({token}:{token:string}){
  const [info,setInfo]=useState<Info|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(''),[formError,setFormError]=useState(''),[sent,setSent]=useState(0);
@@ -41,7 +41,7 @@ export default function CustomerPhotos({token}:{token:string}){
   :!info?<p>Loading…</p>
   :!info.open?<p>This move is no longer taking photos. Please call us at <Phone/>.</p>
   :<div className="problemform">
-    <p>Hi {info.first_name}, send us photos of anything large, heavy or special for your move on {mdy(info.move_date)}: a piano, gun safe, artwork, or furniture you're not sure about. It helps us bring the right crew and equipment.</p>
+    <p>Hi {info.first_name}, send us photos of the rooms and items you are moving on {mdy(info.move_date)}, and we can give you a flat rate: one set price, so you know the full cost before moving day. Have a piano, gun safe, artwork or other special items? Include photos of those too, so we bring the right crew and equipment.</p>
     {sent>0&&<p className="agreed">✓ Thank you! {sent} photo{sent===1?'':'s'} received. You can send more anytime.</p>}
     {left>0?<label className="primary camerabtn">📷 {busy||'Choose or take photos'}<input ref={input} type="file" accept="image/*" multiple hidden disabled={!!busy} onChange={e=>upload(e.target.files)}/></label>
      :<p className="muted">You have sent the most photos we can take for one move ({info.max}). Thank you!</p>}

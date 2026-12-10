@@ -305,6 +305,14 @@ test('Crew texts: the scheduler sends what the database says is due, logged with
  assert.match(s.twilio[0].form.get('StatusCallback'),/movers-sms-webhook\?crew_text_id=/);assert.match(s.twilio[1].form.get('Body'),/no longer on/);
  assert.equal(rows('crew_texts').length,2);assert.equal(rows('crew_texts')[0].kind,'assignment');assert.equal(rows('crew_texts')[0].arrival_time,'08:00:00');
  assert.ok(s.rpcs.some(([n,a])=>n==='finish_crew_text'&&a.new_status==='queued'))});
+test('Crew texts: the "I agree" confirmation is one plain segment, has no job, and goes out first',async()=>{twilioOn();
+ const w=fn.buildCrewText(crewRow({kind:'welcome',job_id:null,move_date:null,arrival_time:null,arrival_window_end:null,customer_name:null}));
+ assert.equal(w,fn.CREW_WELCOME_TEXT);assert.match(w,/^The Movers: You're signed up/);assert.match(w,/Msg & data rates may apply/);assert.match(w,/HELP/);assert.match(w,/STOP to opt out\.$/);
+ const g=fn.smsSegments(w);assert.ok(g.plain&&g.segments===1,'one plain segment');
+ s.crewDue=[crewRow({kind:'welcome',job_id:null,move_date:null,arrival_time:null,arrival_window_end:null,customer_name:null}),crewRow()];
+ const r=await fn.handler(new Request('https://example.supabase.co/functions/v1/movers-customer-email',{method:'POST',headers:{'Content-Type':'application/json','x-movers-cron':'cron-secret'},body:JSON.stringify({mode:'scheduled',site:SITE+'/'})}));
+ assert.equal(r.status,200);assert.equal(s.twilio.length,2);assert.equal(s.twilio[0].form.get('Body'),fn.CREW_WELCOME_TEXT);assert.match(s.twilio[1].form.get('Body'),/You are on a job/);
+ const logged=rows('crew_texts');assert.equal(logged[0].kind,'welcome');assert.equal(logged[0].job_id,null);assert.equal(logged[0].move_date,null)});
 test('Crew texts: nothing is sent when Twilio is not set up, and the switch needs Twilio to turn on',async()=>{s.crewDue=[crewRow()];
  await fn.handler(new Request('https://example.supabase.co/functions/v1/movers-customer-email',{method:'POST',headers:{'Content-Type':'application/json','x-movers-cron':'cron-secret'},body:JSON.stringify({mode:'scheduled',site:SITE+'/'})}));
  assert.equal(s.twilio.length,0);assert.equal(rows('crew_texts').length,0);

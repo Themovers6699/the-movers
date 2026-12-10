@@ -639,3 +639,11 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .proposalcard p{white-space:pre-line}
 .photoactions{display:flex;gap:10px;justify-content:center;align-items:center}.photoactions .danger{margin-top:0}
 .phototag.tag-customer{background:#dba931;color:#1a3041}
+/* Compact jobs calendar (owner 2026-12-09): the date-picker grid, full width, chosen day's jobs below. */
+.compactswitch button[aria-pressed="true"].yes{background:#1a3041;color:white}
+.compactcal{max-width:720px;margin:0 auto}
+.compactcal .dategrid{margin-bottom:10px}
+.compactcal .dateday.selected{box-shadow:0 0 0 2px #1a3041 inset}
+.compactcal .dateday.selected .daynum{color:#1a3041}
+.compactday{margin-top:14px;border:2px solid #dba931;background:#fffbf0}
+@media (max-width:560px){.compactcal .dateday{min-height:58px}.compactcal .upcards{grid-template-columns:1fr}.compactday h3{flex-wrap:wrap}}

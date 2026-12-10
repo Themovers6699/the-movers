@@ -1261,4 +1261,57 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_p
  await test('Photos: customers and crew cannot read the photo links table',async()=>{
   await assert.rejects(asUser(lead,'select * from public.customer_photo_links',[]),/permission denied/)});
 }
+
+// Crew job texts (owner request 2026-12-09; rules from SCOPE 7e)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210020000_crew_texts.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210020000_crew_texts.sql',import.meta.url),'utf8'));
+{
+ const tA=uuid(1600),tB=uuid(1601),jSoon=uuid(1610),jSecond=uuid(1611),jFar=uuid(1612);
+ await db.exec(`INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('${tA}','text-a@example.test',now()),('${tB}','text-b@example.test',now());
+  INSERT INTO public.company_members(company_id,user_id,display_name,role) VALUES('${company}','${tA}','Text Lead','crew_leader'),('${company}','${tB}','Text Mover','mover');
+  INSERT INTO public.staff_profiles(company_id,user_id,phone) VALUES('${company}','${tA}','+14695550301'),('${company}','${tB}','+14695550302');`);
+ // jSoon starts in 3 hours (report time in 2 hours: texted right away); jSecond is the same person's later job that day;
+ // jFar is 30 days out (not due yet).
+ const t=(await db.query("select to_char((now() at time zone 'America/Chicago')+interval '3 hours','YYYY-MM-DD') d,to_char((now() at time zone 'America/Chicago')+interval '3 hours','HH24:MI') h,((now() at time zone 'America/Chicago')::date+30)::text far")).rows[0];
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents) VALUES
+  ('${jSoon}','${company}','${customer}','Soon Job','${t.d}','${t.h}','1 A','2 B','residential','booked',2,'hourly',11000,12000,5000,34000),
+  ('${jSecond}','${company}','${customer}','Second Job','${t.d}',NULL,'1 A','2 B','residential','booked',2,'hourly',11000,12000,5000,34000),
+  ('${jFar}','${company}','${customer}','Far Job','${t.far}','09:00','1 A','2 B','residential','booked',2,'hourly',11000,12000,5000,34000);
+  INSERT INTO public.job_assignments VALUES('${company}','${jSoon}','${tA}','Text Lead'),('${company}','${jSoon}','${tB}','Text Mover'),('${company}','${jSecond}','${tA}','Text Lead'),('${company}','${jFar}','${tA}','Text Lead');`);
+ const due=async()=>(await db.query('select job_id,user_id,kind,phone from public.due_crew_texts(200) where user_id in ($1,$2) order by kind,job_id',[tA,tB])).rows;
+ const logText=(job,user,kind,status='queued')=>db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,arrival_time,body,status) SELECT j.company_id,j.id,$2,p.phone,$3,j.move_date,j.arrival_time,'test',$4 FROM public.jobs j JOIN public.staff_profiles p ON p.company_id=j.company_id AND p.user_id=$2 WHERE j.id=$1",[job,user,kind,status]);
+ await test('Crew texts: each person agrees in their own app; other companies cannot; crew cannot read the text log',async()=>{
+  let me=(await asUser(tA,'select public.my_job_texts($1) v',[company])).rows[0].v;assert.equal(me.agreed_at,null);assert.equal(me.has_phone,true);assert.equal(me.phone_end,'0301');
+  me=(await asUser(tA,'select public.set_my_job_texts($1,true) v',[company])).rows[0].v;assert.ok(me.agreed_at,'agreement saved with the time');
+  await assert.rejects(asUser(other,'select public.set_my_job_texts($1,true)',[company]),/Not a member/);
+  assert.equal((await asUser(tA,'select count(*)::int n from public.crew_texts',[])).rows[0].n,0)});
+ await test('Crew texts: nothing while the switch is off; then only the first job of the day, only people who agreed',async()=>{
+  assert.equal((await due()).length,0,'switch off');
+  const r=(await db.query("select public.configure_email_schedule($1,'crew_text',true,'https://abc.supabase.co/functions/v1/movers-customer-email','https://x.test/') v",[company])).rows[0].v;assert.match(r,/saved|scheduled/);
+  const d=await due();assert.deepEqual(d.map(x=>[x.job_id,x.user_id,x.kind]),[[jSoon,tA,'assignment']],'tB never agreed; jSecond is a second job; jFar is 30 days out');
+  assert.equal(d[0].phone,'+14695550301')});
+ await test('Crew texts: sent once; a new arrival time or date after that sends an UPDATE right away, even 30 days out',async()=>{
+  await logText(jSoon,tA,'assignment');assert.equal((await due()).length,0,'not twice');
+  await logText(jFar,tA,'assignment');assert.equal((await due()).length,0);
+  await db.query("update public.jobs set arrival_time=arrival_time+interval '30 minutes' where id=$1",[jSoon]);
+  await db.query("update public.jobs set move_date=move_date+1 where id=$1",[jFar]);
+  assert.deepEqual((await due()).map(x=>[x.job_id,x.kind]).sort(),[[jFar,'update'],[jSoon,'update']].sort());
+  await logText(jSoon,tA,'update');await logText(jFar,tA,'update');assert.equal((await due()).length,0)});
+ await test('Crew texts: taken off a job, or the job cancelled, after a text went out sends one "no longer on this job" text',async()=>{
+  await db.query('delete from public.job_assignments where job_id=$1 and user_id=$2',[jSoon,tA]);
+  await db.query("update public.jobs set status='cancelled' where id=$1",[jFar]);
+  const d=await due();assert.deepEqual(d.map(x=>[x.job_id,x.kind]).sort(),[[jFar,'removed'],[jSoon,'removed'],[jSecond,'assignment']].sort(),'jSecond is now the first job of the day');
+  await logText(jSoon,tA,'removed');await logText(jFar,tA,'removed');await logText(jSecond,tA,'assignment');assert.equal((await due()).length,0)});
+ await test('Crew texts: never after STOP (replies from crew numbers are recorded); START turns them back on; failures stop after 3 tries',async()=>{
+  await asUser(tB,'select public.set_my_job_texts($1,true)',[company]);
+  assert.deepEqual((await due()).map(x=>[x.job_id,x.user_id]),[[jSoon,tB]]);
+  await db.query("select public.record_sms_test_reply($1,$2,'+14695550302','STOP','STOP')",[company,'SM'+'c'.repeat(32)]);
+  assert.equal((await due()).length,0,'STOP from a crew number that was never texted is still recorded');
+  await db.query("select public.record_sms_test_reply($1,$2,'+14695550302','START','START')",[company,'SM'+'d'.repeat(32)]);
+  assert.equal((await due()).length,1);
+  for(let i=0;i<3;i++)await logText(jSoon,tB,'assignment','failed');
+  assert.equal((await due()).length,0,'three failures in 36 hours: no more tries');
+  await asUser(tB,'select public.set_my_job_texts($1,false)',[company]);
+  assert.equal((await asUser(tB,'select public.my_job_texts($1) v',[company])).rows[0].v.agreed_at,null,'turned off')});
+}
 console.log(checks.length+' database checks passed');await db.close();

@@ -1267,6 +1267,27 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261210030000_c
   assert.deepEqual(office.map(r=>r.customer_name).sort(),['Done Customer','Recent Customer'])});
 }
 
+// Crew privacy part 2: no customer names on the crew's wages, points or attendance (owner 2026-12-09)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210040000_crew_privacy_names.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210040000_crew_privacy_names.sql',import.meta.url),'utf8'));
+{
+ const jA=uuid(1700),today=(await db.query('select app_private.company_today($1)::text t',[company])).rows[0].t;
+ await asUser(owner,"select public.record_attendance($1,$2,'called_off',$3::date,$4,'test note')",[company,lead,today,jA]);
+ await test('Crew privacy: crew read their own attendance without the customer name; the office keeps it',async()=>{
+  assert.equal((await asUser(lead,'select count(*)::int n from public.attendance_events',[])).rows[0].n,0,'no direct reading');
+  const mine=(await asUser(lead,'select * from public.my_attendance($1,$2::date-1,$2::date+1)',[company,today])).rows;
+  assert.ok(mine.some(r=>r.kind==='called_off'&&r.note==='test note'));assert.ok(mine.every(r=>!('job_label' in r)));
+  const office=(await asUser(owner,'select job_label from public.attendance_events where user_id=$1 and day=$2::date',[lead,today])).rows;
+  assert.ok(office.some(r=>r.job_label==='Done Customer'),'office still sees which job')});
+ await test('Crew privacy: wages and points lines carry no customer names for crew; the office still sees them',async()=>{
+  const pay=(await asUser(lead,'select customer_name from public.my_wages($1,$2::date-400,$2::date+1)',[company,today])).rows;
+  assert.ok(pay.every(r=>r.customer_name===null));
+  const pts=(await asUser(lead,'select label from public.points_history($1,$2,500)',[company,lead])).rows;
+  const ptsOffice=(await asUser(owner,'select label from public.points_history($1,$2,500)',[company,lead])).rows;
+  assert.equal(pts.length,ptsOffice.length,'same lines');assert.ok(pts.every(r=>r.label===null));
+  await assert.rejects(asUser(lead,'select * from public.points_history($1,$2,10)',[company,mover]),/Not allowed/)});
+}
+
 // Inventory list and photos on estimates and jobs (owner request 2026-12-09)
 await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));

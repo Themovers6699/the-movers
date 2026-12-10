@@ -9,18 +9,18 @@ import WorkOrderFile from './WorkOrderFile';
 import OnTheWay from './OnTheWay';
 import {platform,squareAppLink,type Start} from './squarepos';
 import {mapsUrl,telUrl,stopDetails,STATUS_LABELS,SERVICE_LABELS} from './crew';
-import {contractPages,DELIVERY,PROPOSAL_TYPES,withProposalType,defaultProposalType,money,hhmm,cardFee,quoteLine,splitQuote,type Page,type PageKey,type Quote} from './workorder';
+import {contractPages,DELIVERY,withProposalType,proposalOf,money,hhmm,cardFee,quoteLine,splitQuote,type Page,type PageKey,type Quote,type Proposal} from './workorder';
 
 export type Bill={worked_minutes:number;billed_minutes:number;hourly_rate_cents:number|null;labor_cents:number;service_charge_cents:number;flat_rate_cents:number|null;add_ons_cents:number;discount_cents:number;subtotal_cents:number;deposit_paid_cents:number;owed_cents:number;paid_cents:number;card_fee_cents:number;tip_cents:number;balance_cents:number};
 export type Signature={page:PageKey;mark:string;signer_name:string;image:string;signed_at:string;details:Record<string,string>;page_text?:string};
-export type Detail={id:string;invoice_number:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;status:string;service_type:string;truck_needed:boolean;customer_name:string;instructions:string|null;
+export type Detail={inventory?:string;id:string;invoice_number:string;move_date:string;arrival_time:string|null;arrival_window_end:string|null;status:string;service_type:string;truck_needed:boolean;customer_name:string;instructions:string|null;
  actual_start_at:string|null;actual_end_at:string|null;paused_at:string|null;break_minutes:number;locked:boolean;i_am_leader:boolean;truck:string|null;
  stops:{position:number;kind:string;address:string;location_type:string|null;bedrooms:number|null;floor:number|null;unit:string|null;access_notes:string|null}[];
  notes:{id:string;body:string;created_at:string;author:string;mine:boolean}[];
  customer?:{name:string;phone:string|null;phone2:string|null;email:string|null}|null;
  pricing?:Quote&{deposit_required_cents:number|null};
  add_ons?:{item_id:string|null;name:string;unit_label:string;unit_price_cents:number;quantity:number;total_cents:number}[];
- proposal_type?:string|null;discount_cents?:number;discount_reason?:string|null;special_notes?:string|null;bill?:Bill;missing_signatures?:string[];signatures?:Signature[];
+ proposal_type?:string|null;proposal?:Proposal|null;discount_cents?:number;discount_reason?:string|null;special_notes?:string|null;bill?:Bill;missing_signatures?:string[];signatures?:Signature[];
  payments?:{method:string;amount_cents:number;tip_cents:number;card_fee_cents:number;reference:string|null;recorded_at:string}[];
  documents?:{id:string;kind:string;object_path:string;created_at:string}[]};
 type PriceItem={id:string;name:string;category:string;unit_label:string;unit_price_cents:number;active:boolean};
@@ -67,6 +67,8 @@ export default function CrewJob({companyId,jobId,userId,onBack}:{companyId:strin
    </div>)}</div>
    {d.instructions&&<p className="accessnote">📝 {d.instructions}</p>}
   </section>
+  {/* Inventory list from the office (owner 2026-12-09). */}
+  {d.inventory?.trim()&&<section className="panel"><h2>Inventory list</h2><p className="inventorylist">{d.inventory}</p></section>}
 
   {d.i_am_leader&&d.status==='booked'&&<OnTheWay companyId={companyId} jobId={jobId}/>}
   {lead&&<Contract d={d} busy={busy} onSign={(args,ok)=>run('sign_work_order',args,ok)}/>}
@@ -108,14 +110,16 @@ function ContractText({text}:{text:string}){
 
 /** Swipe through the contract: one block per page, signed or initialed on the phone. */
 function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<string,unknown>,ok:string)=>Promise<boolean>}){
- const pages=useMemo(()=>contractPages(d.pricing!),[d.pricing]);
+ const pages=useMemo(()=>contractPages(d.pricing!,d.proposal),[d.pricing,d.proposal]);
+ // Set automatically from the pricing (owner 2026-12-09); the crew no longer chooses it.
+ const ptype=proposalOf(d.pricing!,d.proposal).type;
  const firstOpen=Math.max(0,pages.findIndex(p=>!d.signatures?.some(s=>s.page===p.key)));
- const [idx,setIdx]=useState(firstOpen),[name,setName]=useState(''),[png,setPng]=useState(''),[ptype,setPtype]=useState(d.proposal_type??defaultProposalType(d.pricing!)),[again,setAgain]=useState(false),[padKey,setPadKey]=useState(0);
+ const [idx,setIdx]=useState(firstOpen),[name,setName]=useState(''),[png,setPng]=useState(''),[again,setAgain]=useState(false),[padKey,setPadKey]=useState(0);
  const page=pages[idx],sig=d.signatures?.find(s=>s.page===page.key),done=pages.filter(p=>d.signatures?.some(s=>s.page===p.key)).length;
  const canSign=d.status==='booked'||d.status==='in_progress';
  useEffect(()=>{setName(page.signer==='customer'?(d.signatures?.find(s=>s.page!=='movers')?.signer_name??d.customer?.name??d.customer_name):(d.signatures?.find(s=>s.page==='movers')?.signer_name??''));setPng('');setAgain(false);setPadKey(k=>k+1)},[idx]); // eslint-disable-line react-hooks/exhaustive-deps
  async function sign(){const text=page.key==='liability'?withProposalType(page.text,ptype):page.text;
-  const ok=await onSign({page:page.key,mark:page.mark,signer_name:name,image:png,page_text:text,details:page.key==='liability'?{proposal_type:ptype}:{}},`${page.title}: ${page.mark==='initials'?'initialed':'signed'}.`);
+  const ok=await onSign({page:page.key,mark:page.mark,signer_name:name,image:png,page_text:text,details:{}},`${page.title}: ${page.mark==='initials'?'initialed':'signed'}.`);
   if(ok){const next=pages.findIndex((p,i)=>i>idx&&!d.signatures?.some(s=>s.page===p.key));if(next>=0)setIdx(next)}}
  return <section className="panel contract" id="contract">
   <div className="sectionheading"><h2>Contract</h2><span className={'badge '+(done===pages.length?'badge-done':'badge-pending')}>{done} of {pages.length} signed</span></div>
@@ -124,8 +128,7 @@ function Contract({d,busy,onSign}:{d:Detail;busy:boolean;onSign:(args:Record<str
    <div className="pagerdots">{pages.map((p,i)=><button type="button" key={p.key} aria-label={`Page ${i+1}: ${p.title}`} aria-current={i===idx} className={'pagerdot'+(d.signatures?.some(s=>s.page===p.key)?' done':'')+(i===idx?' current':'')} onClick={()=>setIdx(i)}>{d.signatures?.some(s=>s.page===p.key)?'✓':i+1}</button>)}</div>
    <button type="button" className="secondary pagerbtn" aria-label="Next page" disabled={idx===pages.length-1} onClick={()=>setIdx(i=>i+1)}>›</button></div>
   <h3>Page {idx+1} of {pages.length} · {page.title}</h3>
-  <ContractText text={page.text}/>
-  {page.key==='liability'&&<div className="field"><span className="fieldlabel">Type of proposal provided</span><div className="miniswitch" role="group" aria-label="Type of proposal">{PROPOSAL_TYPES.map(([v,l])=><button type="button" key={v} className="yes" aria-pressed={ptype===v} disabled={!!sig&&!again} onClick={()=>setPtype(v)}>{l}</button>)}</div></div>}
+  <ContractText text={sig&&!again&&sig.page_text?sig.page_text:page.key==='liability'?withProposalType(page.text,ptype):page.text}/>
   {sig&&!again?<div className="signedbox"><img src={sig.image} alt={`${sig.mark} of ${sig.signer_name}`}/><p>✓ {sig.mark==='initials'?'Initialed':'Signed'} by <b>{sig.signer_name}</b> · {stamp(sig.signed_at)}</p>
     {canSign&&d.status==='booked'&&<button type="button" className="secondary" onClick={()=>{setAgain(true);setPadKey(k=>k+1)}}>Sign again</button>}</div>
   :canSign?<div className="signform">

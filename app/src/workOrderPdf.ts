@@ -1,7 +1,7 @@
 // The receipt: the signed work order PDF (the paper Household Goods Contract's content), laid out to read like a
 // receipt (owner request 2026-12-07: "more legible"). Used by the crew phone after payment and by the office.
 import type {Detail,Signature} from './CrewJob';
-import {COMPANY,contractPages,DELIVERY,PROPOSAL_TYPES,money,hhmm,splitQuote} from './workorder';
+import {COMPANY,contractPages,DELIVERY,proposalLabel,money,hhmm,splitQuote} from './workorder';
 import {formatPhone} from './phone';
 import {formatWindow} from './windows';
 
@@ -94,7 +94,7 @@ export async function buildWorkOrderPdf(d:Detail,opts:{logo?:string}={}):Promise
   font(7.5,true,GRAY);doc.text('SPECIAL NOTES (DAMAGE OR ITEMS NOT IN GOOD CONDITION)',M+10,y+13);font(9.5,!!notes);ls.forEach((l,i)=>doc.text(l,M+10,y+27+i*13));y+=h+10}
 
  // ---- Signed sections: each box kept on one page together with its signature(s)
- const pages=q?contractPages(q):[];const pg=(k:string)=>pages.find(p=>p.key===k)?.text??'';
+ const pages=q?contractPages(q,d.proposal):[];const pg=(k:string)=>pages.find(p=>p.key===k)?.text??'';
  type Signer={s:Signature|undefined;who:string};
  const section=(title:string,body:string,signers:Signer[])=>{const [quote,rest]=splitQuote(body);
   const ql=quote?wrap(quote,9.5,CW-20,true):[],rl=rest?wrap(rest,8.5,CW-20):[];const sigH=Math.max(...signers.map(x=>x.s?(x.s.mark==='initials'?26:32):20));
@@ -114,7 +114,7 @@ export async function buildWorkOrderPdf(d:Detail,opts:{logo?:string}={}):Promise
  font(12,true,NAVY);doc.text('SIGNED AGREEMENTS',M,y);font(8.5,false,GRAY);doc.text(pdfSafe(`${c?.name??d.customer_name} · Invoice # ${d.invoice_number}`),R,y,{align:'right'});
  y+=6;doc.setDrawColor(...NAVY);doc.setLineWidth(1);doc.line(M,y,R,y);doc.setLineWidth(0.6);y+=12;
  section('1. Proposal',stored('proposal')??pg('proposal'),[customer('proposal')]);
- section("2. Carrier's Liability & Terms",stored('liability')??`${pg('liability')}\n\nTYPE OF PROPOSAL PROVIDED: ${PROPOSAL_TYPES.find(p=>p[0]===d.proposal_type)?.[1]??'-'}`,[customer('liability')]);
+ section("2. Carrier's Liability & Terms",stored('liability')??`${pg('liability')}\n\nTYPE OF PROPOSAL PROVIDED: ${d.proposal_type?proposalLabel(d.proposal_type):'-'}`,[customer('liability')]);
  // Work orders signed before 2026-11-28 have a separate Limitation of Liability page: printed as it was signed.
  if(sig('limitation'))section('Limitation of Liability',stored('limitation')??'',[customer('limitation')]);
  // The crew leader signs once for The Movers; shown beside the customer's Order for Service signature, as on the paper form.

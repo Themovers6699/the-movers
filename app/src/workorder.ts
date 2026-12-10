@@ -50,12 +50,21 @@ export function orderText(q:Quote){
 
 export type Page={key:PageKey;title:string;mark:'signature'|'initials';signer:'customer'|'movers';text:string};
 
+/** Proposal type and maximum price (Texas 43 TAC §218.56; owner 2026-12-09), set automatically by the database from the
+ *  pricing: flat rate = Binding, max = flat rate + add-ons; hourly = Not-to-exceed, max = the Pricing page amount. */
+export type Proposal={type:'binding'|'not_to_exceed';max_cents:number};
+export const proposalLabel=(type:string|null|undefined)=>type==='binding'?'Binding':type==='not_to_exceed'?'Not-to-exceed':'—';
+/** Older app data without a 'proposal' falls back to the type from the pricing and the paper form's $10,000. */
+export const proposalOf=(q:Quote,p?:Proposal|null):Proposal=>p??{type:q.pricing_model==='flat'?'binding':'not_to_exceed',max_cents:1000000};
+export function maximumSentence(q:Quote,p?:Proposal|null){const pr=proposalOf(q,p);
+ return `TYPE OF PROPOSAL: ${proposalLabel(pr.type).toUpperCase()}. The maximum amount that customer is required to pay is ${money(pr.max_cents)}${pr.type==='binding'?' (the flat rate plus any additional items listed)':''}, not counting the ${CARD_FEE_RATE*100}% card fee when paying by card.`}
+
 /** The pages in signing order. Pages 1-3 + The Movers before the job starts; Delivery Receipt after Finish. */
-export function contractPages(q:Quote):Page[]{
+export function contractPages(q:Quote,p?:Proposal|null):Page[]{
  return [
   {key:'proposal',title:'Proposal',mark:'signature',signer:'customer',text:`${quoteLine(q)}
 
-THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY. ADDITIONAL ITEMS AND SERVICES MAY RESULT IN ADDITIONAL COST. Transportation charges are due upon unloading at the final destination. The maximum amount that customer is required to pay is $10,000.00. Payment shall be made with: Credit Card, Cash or Personal/Corporate Check.
+THIS PROPOSAL IS FOR THE LISTED ITEMS AND SERVICES ONLY. ADDITIONAL ITEMS AND SERVICES MAY RESULT IN ADDITIONAL COST. Transportation charges are due upon unloading at the final destination. ${maximumSentence(q,p)} Payment shall be made with: Credit Card, Cash or Personal/Corporate Check.
 
 I received the TX DMV “Rights and Responsibilities” pamphlet via a PDF file and the "Written Proposal" via email.
 
@@ -66,9 +75,7 @@ ${q.pricing_model==='flat'?'I agree to accept this proposal with a flat rate quo
  ];
 }
 export const DELIVERY:Page={key:'delivery',title:'Delivery Receipt',mark:'signature',signer:'customer',text:`DELIVERY RECEIPT: I certify that the above services were rendered and that I have personally inspected the van and all articles received by the company have been delivered to me at the destination in good and acceptable condition unless specifically noted in the special notes section.`};
-export const PROPOSAL_TYPES:[string,string][]=[['binding','Binding'],['not_to_exceed','Not-to-exceed']];
 /** Liability page text includes the proposal type chosen, so the saved copy shows what was signed. */
 export const withProposalType=(text:string,type:string)=>`${text}
 
-TYPE OF PROPOSAL PROVIDED: ${PROPOSAL_TYPES.find(p=>p[0]===type)?.[1]??'—'}`;
-export const defaultProposalType=(q:Quote)=>q.pricing_model==='flat'?'binding':'not_to_exceed';
+TYPE OF PROPOSAL PROVIDED: ${proposalLabel(type)}`;

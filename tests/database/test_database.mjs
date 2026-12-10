@@ -1199,4 +1199,66 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261209050000_d
   await assert.rejects(restore(owner,jR),/not found/,'restoring twice is refused');
   await asUser(owner,'select public.delete_estimate($1,$2)',[company,jR]);await restore(owner,jR);assert.equal(await count('jobs',jR,'id'),1,'delete and restore again')});
 }
+
+// Automatic proposal type and maximum price (owner request 2026-12-09, Texas 43 TAC 218.56)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210000000_proposal_label.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210000000_proposal_label.sql',import.meta.url),'utf8'));
+{
+ const jH=uuid(1400),jF=uuid(1410);
+ const prop=async id=>(await db.query('select app_private.job_proposal($1,$2) p',[company,id])).rows[0].p;
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,flat_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents) VALUES
+  ('${jH}','${company}','${customer}','Hourly Label','2030-05-01','09:00','1 A','2 B','residential','booked',2,'hourly',11000,null,12000,5000,34000),
+  ('${jF}','${company}','${customer}','Flat Label','2030-05-02','09:00','1 A','2 B','residential','booked',3,'flat',null,65000,0,5000,90000);
+  INSERT INTO public.job_line_items(company_id,job_id,position,name,unit_label,unit_price_cents,quantity,total_cents) VALUES('${company}','${jF}',1,'Upright piano','each',25000,1,25000);`);
+ await test('Proposal label: hourly = Not-to-exceed at the company maximum ($10,000 to start), flat = Binding at flat rate + add-ons',async()=>{
+  assert.deepEqual(await prop(jH),{type:'not_to_exceed',max_cents:1000000});
+  assert.deepEqual(await prop(jF),{type:'binding',max_cents:90000})});
+ await test('Proposal label: the office changes the hourly maximum; crew cannot; amounts outside $500 to $100,000 are refused',async()=>{
+  await asUser(owner,'select public.save_hourly_max($1,$2)',[company,650000]);
+  assert.deepEqual(await prop(jH),{type:'not_to_exceed',max_cents:650000});
+  await assert.rejects(asUser(lead,'select public.save_hourly_max($1,$2)',[company,700000]),/Office access required/);
+  await assert.rejects(asUser(owner,'select public.save_hourly_max($1,$2)',[company,100]),/between \$500 and \$100,000/);
+  await asUser(owner,'select public.save_hourly_max($1,$2)',[company,1000000])});
+ await test('Proposal label: signing sets the type from the pricing (a wrong type from the phone is ignored) and saves the maximum',async()=>{
+  const img='data:image/png;base64,'+'A'.repeat(200);
+  await asUser(owner,'select public.sign_work_order($1,$2,$3,$4,$5,$6,$7,$8)',[company,jF,'liability','initials','Flat Label',img,'Carrier liability page text',JSON.stringify({proposal_type:'not_to_exceed'})]);
+  assert.equal((await db.query('select proposal_type from public.jobs where id=$1',[jF])).rows[0].proposal_type,'binding');
+  const d=(await db.query("select details from public.job_signatures where job_id=$1 and page='liability'",[jF])).rows[0].details;
+  assert.equal(d.proposal_type,'binding');assert.equal(Number(d.max_cents),90000);
+  const det=(await asUser(owner,'select public.crew_job_detail($1,$2) d',[company,jH])).rows[0].d;
+  assert.deepEqual(det.proposal,{type:'not_to_exceed',max_cents:1000000},'the crew contract gets the label and maximum')});
+}
+
+// Inventory list and photos on estimates and jobs (owner request 2026-12-09)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261210010000_photos_inventory.sql',import.meta.url),'utf8'));
+{
+ const jI=uuid(1500),jE=uuid(1510);
+ await db.exec(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents) VALUES
+  ('${jI}','${company}','${customer}','Inventory Job','2030-06-01','09:00','1 A','2 B','residential','booked',2,'hourly',11000,12000,5000,34000),
+  ('${jE}','${company}','${customer}','Photo Estimate','2030-06-02','09:00','1 A','2 B','residential','estimate',2,'hourly',11000,12000,5000,34000);`);
+ await test('Inventory: the office saves it (trimmed); crew cannot; too long is refused; the crew phone gets it',async()=>{
+  await asUser(owner,'select public.set_job_inventory($1,$2,$3)',[company,jI,'  Sofa\r\nTV 65 inch\n\n']);
+  assert.equal((await db.query('select inventory from public.jobs where id=$1',[jI])).rows[0].inventory,'Sofa\nTV 65 inch');
+  await assert.rejects(asUser(lead,'select public.set_job_inventory($1,$2,$3)',[company,jI,'x']),/Office access required/);
+  await assert.rejects(asUser(owner,'select public.set_job_inventory($1,$2,$3)',[company,jI,'x'.repeat(10001)]),/too long/);
+  const det=(await asUser(owner,'select public.crew_job_detail($1,$2) d',[company,jI])).rows[0].d;
+  assert.equal(det.inventory,'Sofa\nTV 65 inch');assert.ok(det.proposal,'the proposal label is still there')});
+ await test('Photos: customer photos have no staff uploader and must be in the customer folder; staff photos keep their own folder',async()=>{
+  await db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jI}',NULL,'${company}/${jI}/customer/a.jpg','customer')`);
+  await assert.rejects(db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jI}',NULL,'${company}/${jI}/someone/b.jpg','customer')`),/job_photos_path_valid/);
+  await assert.rejects(db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jI}',NULL,'${company}/${jI}/customer/c.jpg','before')`),/job_photos_path_valid/,'only customer photos may have no uploader');
+  await assert.rejects(db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jI}','${owner}','${company}/${jI}/customer/d.jpg','other')`),/job_photos_path_valid/,'staff photos stay in their own folder');
+  await db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jI}','${owner}','${company}/${jI}/${owner}/e.jpg','other')`)});
+ await test('Photos: an estimate with photos and a photo link can still be deleted, and both come back on restore',async()=>{
+  await db.exec(`INSERT INTO public.job_photos(company_id,job_id,uploaded_by,object_path,category) VALUES('${company}','${jE}',NULL,'${company}/${jE}/customer/f.jpg','customer');
+   INSERT INTO public.customer_photo_links(token_hash,company_id,job_id) VALUES('${'a'.repeat(64)}','${company}','${jE}');`);
+  await asUser(owner,'select public.delete_estimate($1,$2)',[company,jE]);
+  assert.equal((await db.query('select count(*)::int n from public.job_photos where job_id=$1',[jE])).rows[0].n,0);
+  await asUser(owner,'select public.restore_estimate($1,$2)',[company,jE]);
+  assert.equal((await db.query('select count(*)::int n from public.job_photos where job_id=$1',[jE])).rows[0].n,1,'photo back');
+  assert.equal((await db.query('select count(*)::int n from public.customer_photo_links where job_id=$1',[jE])).rows[0].n,1,'link back')});
+ await test('Photos: customers and crew cannot read the photo links table',async()=>{
+  await assert.rejects(asUser(lead,'select * from public.customer_photo_links',[]),/permission denied/)});
+}
 console.log(checks.length+' database checks passed');await db.close();

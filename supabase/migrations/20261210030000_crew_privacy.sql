@@ -22,14 +22,16 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
          AND x.move_date <= app_private.company_today(c) + coalesce((SELECT s.crew_visibility_days FROM public.company_settings s WHERE s.company_id=c),3))))
  );
 $$;
-REVOKE ALL ON FUNCTION app_private.can_view_job(uuid,uuid) FROM PUBLIC,anon,authenticated;
+-- (Execute rights unchanged: the read rules on jobs, stops, notes and photos call it as the signed-in user.)
 
 -- Crew-leader powers end with the crew's access to the job.
 CREATE OR REPLACE FUNCTION app_private.can_run_job(c uuid, j uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
  SELECT app_private.is_office(c) OR (app_private.is_job_leader(c,j) AND app_private.can_view_job(c,j));
 $$;
-REVOKE ALL ON FUNCTION app_private.can_run_job(uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app_private.can_run_job(uuid,uuid) FROM PUBLIC,anon;
+-- The read rules below call it as the signed-in user (it only answers yes/no about that user).
+GRANT EXECUTE ON FUNCTION app_private.can_run_job(uuid,uuid) TO authenticated;
 
 DROP POLICY IF EXISTS job_signatures_read ON public.job_signatures;
 CREATE POLICY job_signatures_read ON public.job_signatures FOR SELECT TO authenticated USING (app_private.can_run_job(company_id,job_id));

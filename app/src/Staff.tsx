@@ -7,7 +7,7 @@ import PayEditor,{type PayRow} from './PayEditor';
 import {describePay} from './pay';
 
 type Member={user_id:string;display_name:string;role:Role;active:boolean};
-type Profile={user_id:string;phone:string|null;address_line:string|null;city:string|null;state:string|null;postal_code:string|null;worker_type:string|null;start_date:string|null;office_notes:string|null;emergency_contact_name:string|null;emergency_contact_phone:string|null;birthday_month:number|null;birthday_day:number|null;end_date:string|null;separation_reason:string|null;separation_note:string|null};
+type Profile={user_id:string;sms_consent_at?:string|null;phone:string|null;address_line:string|null;city:string|null;state:string|null;postal_code:string|null;worker_type:string|null;start_date:string|null;office_notes:string|null;emergency_contact_name:string|null;emergency_contact_phone:string|null;birthday_month:number|null;birthday_day:number|null;end_date:string|null;separation_reason:string|null;separation_note:string|null};
 type Rate=PayRow;
 type Directory={user_id:string;email:string;invite_pending:boolean;last_sign_in_at:string|null};
 
@@ -87,7 +87,7 @@ export default function Staff({companyId,myUserId,myRole,timezone='America/Chica
      <div className="field"><span className="fieldlabel">Birthday <small>(month and day only)</small></span><div className="pair"><select aria-label="Birthday month" value={form.birthday_month} onChange={e=>{const m=e.target.value;setForm(f=>({...f,birthday_month:m,birthday_day:m&&Number(f.birthday_day)>daysInMonth(Number(m))?'':f.birthday_day}))}}><option value="">Month</option>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{monthName(i+1)}</option>)}</select><select aria-label="Birthday day" value={form.birthday_day} disabled={!form.birthday_month} onChange={e=>change('birthday_day',e.target.value)}><option value="">Day</option>{Array.from({length:form.birthday_month?daysInMonth(Number(form.birthday_month)):31},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></div></div>
     </div>
     <h3>Contact</h3><div className="fields">
-     <label>Phone<input type="tel" value={form.phone} onChange={e=>change('phone',e.target.value)} placeholder="(469) 555-1234"/></label>
+     <label>Phone<input type="tel" value={form.phone} onChange={e=>change('phone',e.target.value)} placeholder="(469) 555-1234"/><small className="muted">{selected&&profiles[selected]?.sms_consent_at?`💬 Agreed to job texts on ${new Date(profiles[selected]!.sms_consent_at!).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}.`:"Job texts: not agreed yet. They tap “I agree” in their crew app."}</small></label>
      <label>Street address<input maxLength={200} value={form.address_line} onChange={e=>change('address_line',e.target.value)}/></label>
      <label>City<input maxLength={100} value={form.city} onChange={e=>change('city',e.target.value)}/></label>
      <label>State<input maxLength={40} value={form.state} onChange={e=>change('state',e.target.value)} placeholder="TX"/></label>

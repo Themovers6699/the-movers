@@ -4,6 +4,7 @@ import {errorText} from './access';
 import {formatWindow} from './windows';
 import {formatPhone} from './phone';
 import CrewJob from './CrewJob';
+import JobTexts from './JobTexts';
 import {toDo,type MyItem} from './MyTraining';
 import {mapsUrl,telUrl,stopDetails,dayLabel,STATUS_LABELS,SERVICE_LABELS} from './crew';
 
@@ -38,6 +39,7 @@ export default function CrewHome({companyId,userId,timezone='America/Chicago',on
  return <section className="panel crew">
   <div className="sectionheading"><h2>My jobs</h2><label className="inlinecheck"><input type="checkbox" checked={showPast} onChange={e=>setShowPast(e.target.checked)}/>Show past</label></div>
   {training>0&&<div className="trainingbanner" role="status"><span aria-hidden="true">📚</span><span>You have <b>{training}</b> required training item{training===1?'':'s'} to finish.</span>{onOpenTraining&&<button type="button" className="primary" onClick={onOpenTraining}>Open training</button>}</div>}
+  <JobTexts companyId={companyId}/>
   {error&&<p role="alert" className="error">{error}</p>}
   {loading?<p>Loading your jobs…</p>:!visible.length?<div className="empty"><h3>No jobs assigned yet.</h3><p>The office will assign you to jobs. They appear here as soon as they do.</p></div>:
   <div className="crewlist">{visible.map(j=><button type="button" key={j.id} className={'crewcard status-'+j.status+(j.move_date===today&&j.status!=='cancelled'?' today':'')} onClick={()=>setOpenId(j.id)}>

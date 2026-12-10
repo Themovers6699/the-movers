@@ -6,7 +6,7 @@ import StatsRange,{useStatsRange} from './StatsRange';
 import {attendanceLabel,BONUS_AT,BONUS_DOLLARS,dayRange,onTimeTone,percent,POINT_RULES,signed,type AttendanceKind,type PointsEntry,type PointsRow,type StatRow} from './stats';
 import {PointsBar,PointsHistory} from './CrewPoints';
 
-type Event={id:string;day:string;kind:AttendanceKind;job_label:string|null;note:string};
+type Event={id:string;day:string;kind:AttendanceKind;job_label?:string|null;note:string};
 type StatJob={job_id:string;move_date:string;customer_name:string|null;on_time:boolean|null;complaint:boolean;damage_note:string|null};
 const TONE={good:'kpi-good',watch:'kpi-watch',bad:'kpi-bad',none:''};
 
@@ -16,7 +16,8 @@ export default function MyStats({companyId,userId,timezone='America/Chicago'}:{c
  const [s,setS]=useState<StatRow|null>(null),[events,setEvents]=useState<Event[]>([]),[jobs,setJobs]=useState<StatJob[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let live=true;setLoading(true);setError('');
   Promise.all([supabase.rpc('my_stats',{target_company:companyId,from_date:from,to_date:to}),
-   supabase.from('attendance_events').select('id,day,kind,job_label,note').eq('company_id',companyId).eq('user_id',userId).gte('day',from).lte('day',to).order('day',{ascending:false}),
+   // Own attendance without the job label (customer name): crew privacy, owner 2026-12-09.
+   supabase.rpc('my_attendance',{target_company:companyId,from_date:from,to_date:to}),
    supabase.rpc('employee_stat_jobs',{target_company:companyId,target_user:userId,from_date:from,to_date:to})])
    .then(([a,b,c])=>{if(!live)return;const bad=[a,b,c].find(r=>r.error);if(bad)throw bad.error;
     setS(((a.data??[]) as StatRow[])[0]??null);setEvents((b.data??[]) as Event[]);setJobs((c.data??[]) as StatJob[])})

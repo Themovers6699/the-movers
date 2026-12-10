@@ -285,6 +285,6 @@ test('Customer photos: bad links, other folders, non-photos, closed moves, and t
  const path=`${co}/${jobId}/customer/${'b'.repeat(8)}-bbbb-bbbb-bbbb-${'b'.repeat(12)}.jpg`;
  s.photoBytes=new TextEncoder().encode('<html>not a photo</html>'.repeat(10));const r=await call({mode:'photo_done',token,path});assert.equal(r.status,400);assert.match((await r.json()).error,/Only photos/);assert.deepEqual(s.removed,[path],'the file is deleted');
  assert.equal(rows('job_photos').length,0);
- s.recentPhotos=15;assert.equal((await call({mode:'photo_start',token})).status,429,'15 an hour');s.recentPhotos=0;
+ s.recentPhotos=29;assert.equal((await call({mode:'photo_start',token})).status,200,'no hourly limit: a customer can send all 30 at once');s.recentPhotos=0;
  s.photoCount=30;assert.equal((await call({mode:'photo_start',token})).status,429,'30 per move');s.photoCount=0;
  s.job.status='completed';assert.equal((await call({mode:'photo_start',token})).status,400);assert.equal((await (await call({mode:'photo_info',token})).json()).open,false)});

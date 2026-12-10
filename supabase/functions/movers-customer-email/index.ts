@@ -464,7 +464,7 @@ async function sendWorkOrder(admin:Admin,resendKey:string,companyId:string,jobId
 // ---- Customer photos (owner 2026-12-09): the "Send us photos" link in estimate and Written Proposal emails opens a
 // page (?photos=<code>, no login). The phone shrinks each photo, asks 'photo_start' for a one-time upload slot in the
 // job's customer/ folder, uploads straight to storage, then 'photo_done' checks the file really is a photo and saves
-// it on the job (category 'customer'). At most 30 per move and 15 an hour; the office gets one email per batch.
+// it on the job (category 'customer'). At most 30 per move, all at once if they like (owner 2026-12-09); the office gets one email per batch.
 export const PHOTO_MAX=30;
 const PHOTO_BYTES=8_000_000;
 const BAD_PHOTO_LINK='This photo link is not valid. Please text or email your photos to The Movers, or call 469-200-6699.';
@@ -497,8 +497,6 @@ async function customerPhotos(admin:Admin,resendKey:string,data:Record<string,un
  if(count>=PHOTO_MAX)return {status:429,body:{error:`You have sent the most photos we can take for one move (${PHOTO_MAX}). Thank you!`}};
  const prefix=`${company_id}/${job_id}/customer/`;
  if(data.mode==='photo_start'){
-  const recent=(await mine().gte('created_at',new Date(Date.now()-3600000).toISOString())).count??0;
-  if(recent>=15)return {status:429,body:{error:'That is a lot of photos at once. Please wait an hour, or call us at 469-200-6699.'}};
   const path=prefix+crypto.randomUUID()+'.jpg';
   const slot=await admin.storage.from('job-photos').createSignedUploadUrl(path);
   if(slot.error||!slot.data)return {status:502,body:{error:'The photo could not be sent right now. Please try again.'}};

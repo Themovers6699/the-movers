@@ -262,7 +262,7 @@ test('Inventory list: printed in the Written Proposal (line by line), not in the
  s.sends=[];s.job.status='estimate';await call({reason:'manual'});assert.ok(!s.sends[0].body.html.includes('INVENTORY'));
  s.sends=[];s.job.status='booked';s.job.inventory='';await call();assert.ok(!s.sends[0].body.html.includes('INVENTORY'),'no empty heading')});
 test('Estimates and Written Proposals carry a "Send us photos" link; thank-you emails do not',async()=>{
- await call();const m=s.sends[0].body;assert.match(m.html,/Want an exact price for your move\?/);assert.match(m.html,/give you a flat rate/);assert.match(m.html,/gun safe/);assert.match(m.html,/\?photos=[A-Za-z0-9_-]{40,}/);assert.match(m.text,/we can give you a flat rate: https:\/\/.*\?photos=/);
+ await call();const m=s.sends[0].body;assert.match(m.html,/Upload photos/);assert.doesNotMatch(m.html,/flat rate: one set price/);assert.match(m.html,/gun safe/);assert.match(m.html,/\?photos=[A-Za-z0-9_-]{40,}/);assert.match(m.text,/Upload photos of the rooms.*: https:\/\/.*\?photos=/);
  assert.equal(s.photoLinks.length,1);assert.equal(s.photoLinks[0].job_id,jobId);assert.match(s.photoLinks[0].token_hash,/^[0-9a-f]{64}$/,'only a hash is kept');
  s.sends=[];s.job.status='estimate';await call({reason:'manual'});assert.match(s.sends[0].body.html,/\?photos=/);
  s.sends=[];s.job.status='completed';await call();assert.ok(!s.sends[0].body.html.includes('?photos='))});

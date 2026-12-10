@@ -13,7 +13,7 @@ async function call(body:Record<string,unknown>){
  return r.data;
 }
 
-/** Public page from the "Send us photos" button in estimate and Written Proposal emails (?photos=<code>). No login.
+/** Public page from the "Upload photos" button in estimate and Written Proposal emails (?photos=<code>). No login.
  *  Owner request 2026-12-09: customers send photos so the office can quote a flat rate and plan for special items; they land on the job, marked
  *  "From customer". Each photo is shrunk on the phone first (faster, and at most about 1 MB). */
 export default function CustomerPhotos({token}:{token:string}){
@@ -36,12 +36,12 @@ export default function CustomerPhotos({token}:{token:string}){
  const left=info?Math.max(0,info.max-info.count):0;
  return <div className="proposalpage"><div className="proposalcard">
   <img className="proposalbanner" src="/brand/email-estimate.jpg" alt="The Movers"/>
-  <h1>Send photos to The Movers</h1>
+  <h1>Upload photos for The Movers</h1>
   {error?<><p className="error">{error}</p><p>You can also text or email your photos, or call us at <Phone/>.</p></>
   :!info?<p>Loading…</p>
   :!info.open?<p>This move is no longer taking photos. Please call us at <Phone/>.</p>
   :<div className="problemform">
-    <p>Hi {info.first_name}, send us photos of the rooms and items you are moving on {mdy(info.move_date)}, and we can give you a flat rate: one set price, so you know the full cost before moving day. Have a piano, gun safe, artwork or other special items? Include photos of those too, so we bring the right crew and equipment.</p>
+    <p>Hi {info.first_name}, photos of the rooms and items you are moving on {mdy(info.move_date)} help us plan your move. Have a piano, gun safe, artwork or other special items? Include photos of those too, so we bring the right crew and equipment.</p>
     {sent>0&&<p className="agreed">✓ Thank you! {sent} photo{sent===1?'':'s'} received. You can send more anytime.</p>}
     {left>0?<label className="primary camerabtn">📷 {busy||'Choose or take photos'}<input ref={input} type="file" accept="image/*" multiple hidden disabled={!!busy} onChange={e=>upload(e.target.files)}/></label>
      :<p className="muted">You have sent the most photos we can take for one move ({info.max}). Thank you!</p>}

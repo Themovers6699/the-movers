@@ -1373,4 +1373,32 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261210020000_c
   await asUser(tB,'select public.set_my_job_texts($1,false)',[company]);
   assert.equal((await asUser(tB,'select public.my_job_texts($1) v',[company])).rows[0].v.agreed_at,null,'turned off')});
 }
+// Crew texting confirmation (owner's Twilio campaign, 2026-12-10)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261211000000_crew_welcome_text.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261211000000_crew_welcome_text.sql',import.meta.url),'utf8'));
+{
+ const tA=uuid(1600),tB=uuid(1601);
+ const due=async()=>(await db.query('select job_id,user_id,kind from public.due_crew_texts(200) where user_id in ($1,$2) order by (kind=$3) desc,kind,job_id',[tA,tB,'welcome'])).rows.map(x=>[x.job_id,x.user_id,x.kind]);
+ const logWelcome=(user,status='queued')=>db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body,status) SELECT company_id,NULL,user_id,phone,'welcome',NULL,'test',$2 FROM public.staff_profiles WHERE company_id=$3 AND user_id=$1",[user,status,company]);
+ await test('Crew confirmation: everyone who agreed gets one confirmation text, then never again',async()=>{
+  assert.deepEqual(await due(),[[null,tA,'welcome']],'tA agreed earlier and has no confirmation yet; tB turned texts off');
+  await logWelcome(tA);assert.deepEqual(await due(),[],'sent once')});
+ await test('Crew confirmation: agreeing again after turning texts off sends a new one, and it comes before job texts',async()=>{
+  await asUser(tA,'select public.set_my_job_texts($1,false)',[company]);assert.deepEqual(await due(),[]);
+  await asUser(tA,'select public.set_my_job_texts($1,true)',[company]);
+  const d=await due();assert.deepEqual(d[0],[null,tA,'welcome']);assert.equal(d.filter(x=>x[2]==='welcome').length,1)});
+ await test('Crew confirmation: never after STOP; a failing number is tried at most 3 times; nothing while the switch is off',async()=>{
+  await asUser(tB,'select public.set_my_job_texts($1,true)',[company]);
+  assert.ok((await due()).some(x=>x[1]===tB&&x[2]==='welcome'));
+  await db.query("select public.record_sms_test_reply($1,$2,'+14695550302','STOP','STOP')",[company,'SM'+'e'.repeat(32)]);
+  assert.ok(!(await due()).some(x=>x[1]===tB),'STOP');
+  await db.query("select public.record_sms_test_reply($1,$2,'+14695550302','START','START')",[company,'SM'+'f'.repeat(32)]);
+  for(let i=0;i<3;i++)await logWelcome(tB,'failed');
+  assert.ok(!(await due()).some(x=>x[1]===tB&&x[2]==='welcome'),'three failures: no more tries');
+  await db.query("select public.configure_email_schedule($1,'crew_text',false,'https://abc.supabase.co/functions/v1/movers-customer-email','https://x.test/')",[company]);
+  assert.deepEqual(await due(),[],'switch off')});
+ await test('Crew confirmation: the log keeps confirmations job-free and job texts tied to a job',async()=>{
+  await assert.rejects(db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body) VALUES($1,NULL,$2,'+14695550301','assignment',NULL,'x')",[company,tA]),/crew_texts_job_shape/);
+  await assert.rejects(db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body) SELECT company_id,id,$2,'+14695550301','welcome',NULL,'x' FROM public.jobs WHERE company_id=$1 LIMIT 1",[company,tA]),/crew_texts_job_shape/)});
+}
 console.log(checks.length+' database checks passed');await db.close();

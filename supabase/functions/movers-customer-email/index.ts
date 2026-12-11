@@ -92,8 +92,10 @@ export function buildOnTheWayText(first:string,eta:number){
 // ---- Crew job texts (owner request 2026-12-09, SCOPE 7e): the day before from 10 AM (right away when assigned less
 // than 24 hours ahead), first job of the person's day only; an UPDATE text when the date or arrival time changes after
 // a text went out, and a "no longer on this job" text when taken off it or the job is cancelled.
-export type CrewTextKind='assignment'|'update'|'removed';
-export type CrewDue={company_id:string;job_id:string;user_id:string;phone:string;kind:CrewTextKind;move_date:string;arrival_time:string|null;arrival_window_end:string|null;customer_name:string};
+// 'welcome' (owner's Twilio campaign, 2026-12-10): the one confirmation text after the crew member taps "I agree"; no job.
+export type CrewTextKind='welcome'|'assignment'|'update'|'removed';
+export type CrewDue={company_id:string;job_id:string|null;user_id:string;phone:string;kind:CrewTextKind;move_date:string|null;arrival_time:string|null;arrival_window_end:string|null;customer_name:string|null};
+export const CREW_WELCOME_TEXT='The Movers: You\'re signed up for texts about your crew job assignments. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.';
 /** "7AM", "6:30AM": one hour before the arrival window starts. */
 export function reportTime(arrival:string|null){
  if(!arrival)return '';const [h,m]=arrival.slice(0,5).split(':').map(Number);const t=((h*60+m-60)%1440+1440)%1440;
@@ -106,8 +108,9 @@ export function crewCustomer(name:string){
  return /^[A-Za-z][A-Za-z' .-]{0,30}$/.test(s)?s:'';
 }
 export function buildCrewText(d:Pick<CrewDue,'kind'|'move_date'|'arrival_time'|'arrival_window_end'|'customer_name'>){
+ if(d.kind==='welcome'||!d.move_date)return CREW_WELCOME_TEXT;
  const day=new Date(d.move_date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})+' '+mdy(d.move_date).slice(0,5);
- const who=crewCustomer(d.customer_name),forWho=who?` for ${who}`:'';
+ const who=crewCustomer(d.customer_name??''),forWho=who?` for ${who}`:'';
  const end=(x:string)=>x.endsWith('.')?x:x+'.'; // "for Iris F." already ends the sentence
  if(d.kind==='removed')return `${end(`The Movers: You are no longer on the ${day} job${forWho}`)} Questions? Call the office at 469-200-6699. Reply STOP to opt out`;
  const report=reportTime(d.arrival_time),w=shortWindow(d.arrival_time,d.arrival_window_end);

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 import {formatPhone} from './phone';
+import ImportContacts from './ImportContacts';
 import {describeRecordHistory,CUSTOMER_FIELDS,type AuditRow,type HistoryEntry} from './history';
 
 type Customer={id:string;name:string;first_name:string|null;last_name:string|null;email:string|null;phone:string|null;phone2:string|null;referral_source:string|null;tags:string[];office_notes:string|null;job_count:number;last_move_date:string|null;total_matches:number;archived_at:string|null};
@@ -13,6 +14,7 @@ export const tagLabel=(t:string)=>TAGS.find(x=>x[0]===t)?.[1]??t;
 const referralLabel=(v:string|null)=>REFERRALS.find(r=>r[0]===v)?.[1]??'—';
 const money=(c:number|null)=>c===null?'—':(c/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const blank={id:'',first_name:'',last_name:'',email:'',phone:'',phone2:'',referral_source:'',tags:[] as string[],office_notes:''};
+const PAGE=100; // customers per page (owner 2026-12-11: A to Z with pages, not only the first 200)
 const statusClass=(s:string)=>s==='cancelled'?'badge-off':s==='completed'?'badge-done':s==='estimate'?'badge-pending':'badge-on';
 
 export default function Customers({companyId}:{companyId:string}){
@@ -20,12 +22,14 @@ export default function Customers({companyId}:{companyId:string}){
  const [openId,setOpenId]=useState<string|null>(null),[form,setForm]=useState(blank),[moves,setMoves]=useState<Move[]>([]),[history,setHistory]=useState<HistoryEntry[]>([]),[names,setNames]=useState<Record<string,string>>({});
  const panelRef=useRef<HTMLElement|null>(null);
  const [showArchived,setShowArchived]=useState(false),[openArchived,setOpenArchived]=useState<string|null>(null);
+ const [page,setPage]=useState(0),[importing,setImporting]=useState(false);
+ useEffect(()=>setPage(0),[query,showArchived]); // a new search starts on page 1
 
  // Search as you type (short pause so every keystroke doesn't hit the server).
  useEffect(()=>{let live=true;setLoading(true);const t=setTimeout(()=>{
-  Promise.resolve(supabase.rpc('search_customers',{target_company:companyId,query,max_rows:200,include_archived:showArchived})).then(r=>{if(!live)return;if(r.error)throw r.error;setRows((r.data??[]) as Customer[])})
+  Promise.resolve(supabase.rpc('search_customers',{target_company:companyId,query,max_rows:PAGE,include_archived:showArchived,page_offset:page*PAGE})).then(r=>{if(!live)return;if(r.error)throw r.error;const d=(r.data??[]) as Customer[];if(!d.length&&page>0){setPage(0);return}setRows(d)})
    .catch((e:unknown)=>{if(live)setError(errorText(e,'Could not search customers.'))}).finally(()=>{if(live)setLoading(false)})},query?300:0);
-  return()=>{live=false;clearTimeout(t)}},[companyId,query,revision,showArchived]);
+  return()=>{live=false;clearTimeout(t)}},[companyId,query,revision,showArchived,page]);
 
  // Moves and change history for the open customer.
  useEffect(()=>{if(!openId){setMoves([]);setHistory([]);return}let live=true;
@@ -61,7 +65,11 @@ export default function Customers({companyId}:{companyId:string}){
   setBusy(true);setError('');setMessage('');try{const r=await supabase.rpc('delete_customer',{target_company:companyId,target_customer:form.id});if(r.error)throw r.error;
    setOpenId(null);setMessage(`${name} deleted.`);setRevision(n=>n+1)}
   catch(e){setError(errorText(e,'Could not delete this customer.'))}finally{setBusy(false)}}
- const total=rows[0]?.total_matches??0;
+ const total=rows[0]?.total_matches??0,pages=Math.max(1,Math.ceil(total/PAGE));
+ const go=(p:number)=>{setPage(p);window.scrollTo({top:0,behavior:'smooth'})};
+ const pager=pages>1&&<div className="pager listpager" role="navigation" aria-label="Customer pages"><button type="button" className="sendbtn" disabled={loading||page===0} onClick={()=>go(page-1)}>← Previous</button>
+  <label>Page <select value={page} disabled={loading} onChange={e=>go(Number(e.target.value))}>{Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1}</option>)}</select> of {pages}</label>
+  <button type="button" className="sendbtn" disabled={loading||page>=pages-1} onClick={()=>go(page+1)}>Next →</button></div>;
  const who=(a:string|null)=>a?names[a]??'Former staff member':'Supabase dashboard / system';
  const when=(at:string)=>new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
  return <>
@@ -91,14 +99,17 @@ export default function Customers({companyId}:{companyId:string}){
      {history.map((h,i)=><tr key={i}><td>{when(h.at)}</td><td>{who(h.actor)}</td><td>{h.changes.map((c,k)=><div key={k}>{c}</div>)}</td></tr>)}
     </tbody></table></div>:<p>No recorded changes yet.</p>}</>}
   </section>}
-  <section className="panel"><div className="sectionheading"><h2>Customers</h2><div className="headactions"><label className="inlinecheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label><button className="primary" onClick={()=>open()}>New customer</button></div></div>
+  {importing&&<ImportContacts companyId={companyId} onClose={()=>setImporting(false)} onImported={()=>setRevision(n=>n+1)}/>}
+  <section className="panel"><div className="sectionheading"><h2>Customers</h2><div className="headactions"><label className="inlinecheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label><button type="button" className="secondary" onClick={()=>setImporting(x=>!x)}>Import contacts</button><button className="primary" onClick={()=>open()}>New customer</button></div></div>
    <label>Search<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, phone, email or address"/></label>
-   <p className="muted">{loading?'Searching…':query?`${total} match${total===1?'':'es'}`:`${total} customers`}{!loading&&total>rows.length?` · showing the first ${rows.length}; search to narrow it down`:''}</p>
-   <div className="tablewrap"><table className="clickable"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Heard from</th><th>Moves</th><th>Last move</th></tr></thead><tbody>
+   <p className="muted">{loading?'Searching…':query?`${total} match${total===1?'':'es'}`:`${total} customers`}{!loading&&total>PAGE?` · A to Z, showing ${page*PAGE+1}–${page*PAGE+rows.length}`:''}</p>
+   {pager}
+   <div className="tablewrap"><table className="clickable customerlist"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Heard from</th><th>Moves</th><th>Last move</th></tr></thead><tbody>
     {rows.map(c=><tr key={c.id} tabIndex={0} className={c.id===openId?'selected':''} onClick={()=>open(c)} onKeyDown={e=>{if(e.key==='Enter')open(c)}}>
      <td>{c.name}{c.archived_at&&<span className="badge badge-off tagbadge">Archived</span>}{c.tags.map(t=><span key={t} className={'badge tag-'+t+' tagbadge'}>{tagLabel(t)}</span>)}</td>
      <td>{formatPhone(c.phone)||'—'}{c.phone2&&<div className="muted">{formatPhone(c.phone2)}</div>}</td><td>{c.email||'—'}</td><td>{referralLabel(c.referral_source)}</td><td>{c.job_count}</td><td>{c.last_move_date??'—'}</td></tr>)}
    </tbody></table>{!loading&&!rows.length&&<p>No matching customers.</p>}</div>
+   {pager}
   </section>
  </>;
 }

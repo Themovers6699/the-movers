@@ -1447,4 +1447,61 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_c
   assert.deepEqual(await due(),[[jLate,tD,'assignment']],'7 AM: the held text goes out');
   await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
 }
+// Customer list A to Z with pages (owner, 2026-12-11)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213000000_customer_list_pages.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213000000_customer_list_pages.sql',import.meta.url),'utf8'));
+await test('Customer list: A to Z by the name as shown, in pages that together cover everyone once',async()=>{
+ const page=async(size,skip)=>(await asUser(owner,'select id,name,total_matches from public.search_customers($1,$2,$3,false,$4)',[company,'',size,skip])).rows;
+ const all=await page(500,0);assert.ok(all.length>=3,'enough customers to page through');
+ const key=n=>n.trim().toLowerCase();
+ for(let i=1;i<all.length;i++)assert.ok(key(all[i-1].name)<=key(all[i].name),`${all[i-1].name} before ${all[i].name}`);
+ const size=2,seen=[];for(let skip=0;skip<all.length;skip+=size){const p=await page(size,skip);assert.equal(Number(p[0].total_matches),all.length,'every page knows the total');seen.push(...p.map(x=>x.id))}
+ assert.deepEqual(seen,all.map(x=>x.id),'pages in order, nobody twice, nobody missing');
+ assert.equal((await page(size,all.length)).length,0,'past the last page: empty');
+ assert.equal((await asUser(owner,'select count(*)::int n from public.search_customers($1,$2)',[company,''])).rows[0].n>0,true,'old two-argument calls still work')});
+// Import contacts from a file inside the app (owner, 2026-12-11)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213010000_contact_import.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213010000_contact_import.sql',import.meta.url),'utf8'));
+{
+ const known=uuid(1700),knownSq=uuid(1701);
+ await db.query(`INSERT INTO public.customers(id,company_id,name,phone,email,tags,office_notes) VALUES($1,$2,'Known Person','+14695550711',NULL,'{}','Gate code 4'),($3,$2,'Unnamed (Square 0001)',NULL,NULL,'{}',NULL)`,[known,company,knownSq]);
+ await db.query(`UPDATE public.customers SET square_customer_id='SQ-KNOWN' WHERE id=$1`,[knownSq]);
+ const run=(rows,dry=true,user=owner)=>asUser(user,'select public.import_contacts($1,$2,$3::jsonb,$4) v',[company,'leads.xlsx',JSON.stringify(rows),dry]).then(r=>r.rows[0].v);
+ const rows=[
+  {first_name:'Known',last_name:'Person',phone:'(469) 555-0711',email:'Known@Example.test',notes:'Gate code 4'},      // same phone: adds the email only
+  {first_name:'Brand',last_name:'New',phone:'469.555.0712',tags:['vip','bogus'],referral_source:'yelp',notes:'Piano'}, // new
+  {first_name:'Brand',phone:'4695550712',email:'brand@example.test'},                                                   // same as the row above: fills its email
+  {first_name:'Sam',square_customer_id:'SQ-KNOWN',square_history:{transaction_count:2}},                              // Square ID: real name replaces "Unnamed", history added
+  {notes:'nothing to identify'},                                                                                       // skipped
+  {first_name:'Known',last_name:'Person',phone:'4695550711'}];                                                         // nothing new
+ const count=async()=>(await db.query('select count(*)::int n from public.customers where company_id=$1',[company])).rows[0].n;
+ let importId;
+ await test('Contact import: office only (crew and other companies are refused); at most 5,000 rows',async()=>{
+  await assert.rejects(run(rows,true,lead),/Office access/);await assert.rejects(run(rows,true,other),/Office access/);
+  await assert.rejects(run([],true),/1 to 5,000/)});
+ await test('Contact import: the preview counts exactly and changes nothing',async()=>{
+  const before=await count();const p=await run(rows,true);
+  assert.deepEqual([p.rows,p.added,p.updated,p.unchanged,p.skipped],[6,1,3,1,1]);assert.equal(p.import_id,undefined);
+  assert.equal(await count(),before,'nothing saved');
+  assert.equal((await db.query('select email from public.customers where id=$1',[known])).rows[0].email,null);
+  assert.equal((await asUser(owner,'select count(*)::int n from public.list_contact_imports($1)',[company])).rows[0].n,0)});
+ await test('Contact import: new people added, existing ones only get what they were missing, nothing overwritten',async()=>{
+  const before=await count();const r=await run(rows,false);importId=r.import_id;
+  assert.deepEqual([r.added,r.updated,r.unchanged,r.skipped],[1,3,1,1]);assert.equal(await count(),before+1);
+  const k=(await db.query('select name,phone,email,office_notes,import_batch_id from public.customers where id=$1',[known])).rows[0];
+  assert.deepEqual([k.name,k.phone,k.email,k.office_notes,k.import_batch_id],['Known Person','+14695550711','known@example.test','Gate code 4',null],'note already there; not marked as imported');
+  const n=(await db.query("select name,phone,email,tags,referral_source,office_notes,needs_contact_info from public.customers where import_batch_id=$1",[importId])).rows;
+  assert.deepEqual(n,[{name:'Brand New',phone:'+14695550712',email:'brand@example.test',tags:['vip'],referral_source:'yelp',office_notes:'Imported note: Piano',needs_contact_info:false}]);
+  const s=(await db.query('select name,square_history from public.customers where id=$1',[knownSq])).rows[0];
+  assert.equal(s.name,'Sam');assert.deepEqual(s.square_history,{transaction_count:2});
+  const list=(await asUser(owner,'select file_name,added,updated,still_there::int from public.list_contact_imports($1)',[company])).rows;
+  assert.deepEqual(list,[{file_name:'leads.xlsx',added:1,updated:3,still_there:1}]);
+  assert.equal((await run(rows,true)).added,0,'importing the same file again adds nobody')});
+ await test('Contact import: undo removes the people it added (not those with a move since), once',async()=>{
+  await assert.rejects(asUser(lead,'select public.undo_contact_import($1,$2)',[company,importId]),/Office access/);
+  const u=(await asUser(owner,'select public.undo_contact_import($1,$2) v',[company,importId])).rows[0].v;assert.deepEqual(u,{removed:1,kept:0});
+  assert.equal((await db.query('select count(*)::int n from public.customers where import_batch_id=$1',[importId])).rows[0].n,0);
+  assert.equal((await db.query('select email from public.customers where id=$1',[known])).rows[0].email,'known@example.test','filled gaps stay');
+  await assert.rejects(asUser(owner,'select public.undo_contact_import($1,$2)',[company,importId]),/already undone/)});
+}
 console.log(checks.length+' database checks passed');await db.close();

@@ -655,3 +655,17 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .jobtexts .primary{width:100%;max-width:320px}
 .jobtexts.on{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid #d5dee5;background:#f5f7f9;padding:8px 12px;font-size:14px}
 .jobtexts.on .linkbtn{margin-left:auto}
+/* Customers list pages (owner 2026-12-11) */
+.listpager label{flex-direction:row;align-items:center;gap:8px;margin:0;font-weight:600;color:#43667a}
+.listpager select{width:auto;padding:8px 10px}
+.customerlist td{font-size:15px;padding:13px 8px}
+.customerlist td:first-child{font-weight:600;color:#1a3041}
+.customerlist th{font-size:11px}
+.customerlist .muted{font-size:13px}
+/* Import contacts (owner 2026-12-11) */
+.importmap select{width:auto;min-width:190px;padding:8px 10px}
+.importmap tr.inactive td{opacity:.55}
+.importmap td.muted{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.importpreview{border:1px solid #dce5eb;border-radius:8px;padding:6px 18px 10px;margin:14px 0;background:#f8fafb}
+.importpreview ul{margin:6px 0 10px;padding-left:20px;line-height:1.9;font-size:15px}
+.contactimport input[type=file]{padding:10px;background:#f8fafb}

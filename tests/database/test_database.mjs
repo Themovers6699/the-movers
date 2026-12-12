@@ -1403,7 +1403,8 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261211000000_c
 }
 // Crew text timing (owner, 2026-12-11): quiet hours, and nothing after the report time
 await db.exec(await readFile(new URL('../../supabase/migrations/20261212000000_crew_text_timing.sql',import.meta.url),'utf8'));
-await db.exec(await readFile(new URL('../../supabase/migrations/20261212000000_crew_text_timing.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_crew_report_time.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_crew_report_time.sql',import.meta.url),'utf8'));
 {
  const tC=uuid(1620),tD=uuid(1621),jPast=uuid(1630),jOk=uuid(1631),jEarly=uuid(1632),jLate=uuid(1633);
  await db.exec(`INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('${tC}','text-c@example.test',now()),('${tD}','text-d@example.test',now());
@@ -1423,13 +1424,16 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261212000000_c
  await test('Crew text timing: no job text once the report time has passed; a later job the same day still gets one',async()=>{
   const now=await localHour(12);
   const at=m=>new Date(now.t.getTime()+m*60000).toTimeString().slice(0,5); // local wall-clock time, m minutes from now
-  await job(jPast,'Past Report',now.d,at(30));await job(jOk,'Ok Report',now.d,at(180));
+  // Crew report 30 minutes before arrival: jPast arrives in 20 minutes (reported 10 minutes ago), jOk in 40 (reports in 10).
+  await job(jPast,'Past Report',now.d,at(20));await job(jOk,'Ok Report',now.d,at(40));
   await db.exec(`INSERT INTO public.job_assignments VALUES('${company}','${jPast}','${tC}','Timing C'),('${company}','${jOk}','${tD}','Timing D')`);
-  assert.deepEqual(await due(),[[jOk,tD,'assignment']],'jPast: crew reported 30 minutes ago');
+  assert.deepEqual(await due(),[[jOk,tD,'assignment']],'jPast: crew reported 10 minutes ago');
   await logText(jOk,tD,'assignment');await logText(jPast,tC,'assignment');
   await db.query('delete from public.job_assignments where job_id in ($1,$2)',[jPast,jOk]);
   assert.deepEqual(await due(),[[jOk,tD,'removed']],'no "no longer on this job" text after the report time either');
-  await logText(jOk,tD,'removed');assert.deepEqual(await due(),[])});
+  await logText(jOk,tD,'removed');assert.deepEqual(await due(),[]);
+  await logText(jPast,tC,'removed'); // the later checks move the clock back to 7 AM, when jPast lies ahead again
+ });
  await test('Crew text timing: 9 PM to 7 AM only jobs arriving before 9 AM are texted; the confirmation is never held',async()=>{
   const night=await localHour(23);
   await job(jEarly,'Early Job',night.tomorrow,'08:00');await job(jLate,'Late Job',night.tomorrow,'10:00');

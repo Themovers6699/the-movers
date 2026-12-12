@@ -1447,4 +1447,16 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_c
   assert.deepEqual(await due(),[[jLate,tD,'assignment']],'7 AM: the held text goes out');
   await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
 }
+// Customer list A to Z with pages (owner, 2026-12-11)
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213000000_customer_list_pages.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261213000000_customer_list_pages.sql',import.meta.url),'utf8'));
+await test('Customer list: A to Z by the name as shown, in pages that together cover everyone once',async()=>{
+ const page=async(size,skip)=>(await asUser(owner,'select id,name,total_matches from public.search_customers($1,$2,$3,false,$4)',[company,'',size,skip])).rows;
+ const all=await page(500,0);assert.ok(all.length>=3,'enough customers to page through');
+ const key=n=>n.trim().toLowerCase();
+ for(let i=1;i<all.length;i++)assert.ok(key(all[i-1].name)<=key(all[i].name),`${all[i-1].name} before ${all[i].name}`);
+ const size=2,seen=[];for(let skip=0;skip<all.length;skip+=size){const p=await page(size,skip);assert.equal(Number(p[0].total_matches),all.length,'every page knows the total');seen.push(...p.map(x=>x.id))}
+ assert.deepEqual(seen,all.map(x=>x.id),'pages in order, nobody twice, nobody missing');
+ assert.equal((await page(size,all.length)).length,0,'past the last page: empty');
+ assert.equal((await asUser(owner,'select count(*)::int n from public.search_customers($1,$2)',[company,''])).rows[0].n>0,true,'old two-argument calls still work')});
 console.log(checks.length+' database checks passed');await db.close();

@@ -655,3 +655,6 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 .jobtexts .primary{width:100%;max-width:320px}
 .jobtexts.on{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid #d5dee5;background:#f5f7f9;padding:8px 12px;font-size:14px}
 .jobtexts.on .linkbtn{margin-left:auto}
+/* Customers list pages (owner 2026-12-11) */
+.listpager label{flex-direction:row;align-items:center;gap:8px;margin:0;font-weight:600;color:#43667a}
+.listpager select{width:auto;padding:8px 10px}

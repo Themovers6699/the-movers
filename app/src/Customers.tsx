@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {errorText} from './access';
 import {formatPhone} from './phone';
+import ImportContacts from './ImportContacts';
 import {describeRecordHistory,CUSTOMER_FIELDS,type AuditRow,type HistoryEntry} from './history';
 
 type Customer={id:string;name:string;first_name:string|null;last_name:string|null;email:string|null;phone:string|null;phone2:string|null;referral_source:string|null;tags:string[];office_notes:string|null;job_count:number;last_move_date:string|null;total_matches:number;archived_at:string|null};
@@ -21,7 +22,7 @@ export default function Customers({companyId}:{companyId:string}){
  const [openId,setOpenId]=useState<string|null>(null),[form,setForm]=useState(blank),[moves,setMoves]=useState<Move[]>([]),[history,setHistory]=useState<HistoryEntry[]>([]),[names,setNames]=useState<Record<string,string>>({});
  const panelRef=useRef<HTMLElement|null>(null);
  const [showArchived,setShowArchived]=useState(false),[openArchived,setOpenArchived]=useState<string|null>(null);
- const [page,setPage]=useState(0);
+ const [page,setPage]=useState(0),[importing,setImporting]=useState(false);
  useEffect(()=>setPage(0),[query,showArchived]); // a new search starts on page 1
 
  // Search as you type (short pause so every keystroke doesn't hit the server).
@@ -98,7 +99,8 @@ export default function Customers({companyId}:{companyId:string}){
      {history.map((h,i)=><tr key={i}><td>{when(h.at)}</td><td>{who(h.actor)}</td><td>{h.changes.map((c,k)=><div key={k}>{c}</div>)}</td></tr>)}
     </tbody></table></div>:<p>No recorded changes yet.</p>}</>}
   </section>}
-  <section className="panel"><div className="sectionheading"><h2>Customers</h2><div className="headactions"><label className="inlinecheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label><button className="primary" onClick={()=>open()}>New customer</button></div></div>
+  {importing&&<ImportContacts companyId={companyId} onClose={()=>setImporting(false)} onImported={()=>setRevision(n=>n+1)}/>}
+  <section className="panel"><div className="sectionheading"><h2>Customers</h2><div className="headactions"><label className="inlinecheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label><button type="button" className="secondary" onClick={()=>setImporting(x=>!x)}>Import contacts</button><button className="primary" onClick={()=>open()}>New customer</button></div></div>
    <label>Search<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, phone, email or address"/></label>
    <p className="muted">{loading?'Searching…':query?`${total} match${total===1?'':'es'}`:`${total} customers`}{!loading&&total>PAGE?` · A to Z, showing ${page*PAGE+1}–${page*PAGE+rows.length}`:''}</p>
    {pager}

@@ -66,9 +66,9 @@ export default function Customers({companyId}:{companyId:string}){
   catch(e){setError(errorText(e,'Could not delete this customer.'))}finally{setBusy(false)}}
  const total=rows[0]?.total_matches??0,pages=Math.max(1,Math.ceil(total/PAGE));
  const go=(p:number)=>{setPage(p);window.scrollTo({top:0,behavior:'smooth'})};
- const pager=pages>1&&<div className="pager listpager" role="navigation" aria-label="Customer pages"><button type="button" className="secondary" disabled={loading||page===0} onClick={()=>go(page-1)}>← Previous</button>
+ const pager=pages>1&&<div className="pager listpager" role="navigation" aria-label="Customer pages"><button type="button" className="sendbtn" disabled={loading||page===0} onClick={()=>go(page-1)}>← Previous</button>
   <label>Page <select value={page} disabled={loading} onChange={e=>go(Number(e.target.value))}>{Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1}</option>)}</select> of {pages}</label>
-  <button type="button" className="secondary" disabled={loading||page>=pages-1} onClick={()=>go(page+1)}>Next →</button></div>;
+  <button type="button" className="sendbtn" disabled={loading||page>=pages-1} onClick={()=>go(page+1)}>Next →</button></div>;
  const who=(a:string|null)=>a?names[a]??'Former staff member':'Supabase dashboard / system';
  const when=(at:string)=>new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
  return <>

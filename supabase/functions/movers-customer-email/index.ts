@@ -96,9 +96,9 @@ export function buildOnTheWayText(first:string,eta:number){
 export type CrewTextKind='welcome'|'assignment'|'update'|'removed';
 export type CrewDue={company_id:string;job_id:string|null;user_id:string;phone:string;kind:CrewTextKind;move_date:string|null;arrival_time:string|null;arrival_window_end:string|null;customer_name:string|null};
 export const CREW_WELCOME_TEXT='The Movers: You\'re signed up for texts about your crew job assignments. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.';
-/** "7AM", "6:30AM": one hour before the arrival window starts. */
+/** "7:30AM", "7AM": 30 minutes before the arrival window starts (owner 2026-12-11). */
 export function reportTime(arrival:string|null){
- if(!arrival)return '';const [h,m]=arrival.slice(0,5).split(':').map(Number);const t=((h*60+m-60)%1440+1440)%1440;
+ if(!arrival)return '';const [h,m]=arrival.slice(0,5).split(':').map(Number);const t=((h*60+m-30)%1440+1440)%1440;
  return shortWindow(`${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`,null);
 }
 /** "John S." from "John Smith"; empty when the name has characters that would make the text Unicode. */

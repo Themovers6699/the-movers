@@ -1401,4 +1401,50 @@ await db.exec(await readFile(new URL('../../supabase/migrations/20261211000000_c
   await assert.rejects(db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body) VALUES($1,NULL,$2,'+14695550301','assignment',NULL,'x')",[company,tA]),/crew_texts_job_shape/);
   await assert.rejects(db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body) SELECT company_id,id,$2,'+14695550301','welcome',NULL,'x' FROM public.jobs WHERE company_id=$1 LIMIT 1",[company,tA]),/crew_texts_job_shape/)});
 }
+// Crew text timing (owner, 2026-12-11): quiet hours, and nothing after the report time
+await db.exec(await readFile(new URL('../../supabase/migrations/20261212000000_crew_text_timing.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_crew_report_time.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../../supabase/migrations/20261212010000_crew_report_time.sql',import.meta.url),'utf8'));
+{
+ const tC=uuid(1620),tD=uuid(1621),jPast=uuid(1630),jOk=uuid(1631),jEarly=uuid(1632),jLate=uuid(1633);
+ await db.exec(`INSERT INTO auth.users(id,email,email_confirmed_at) VALUES('${tC}','text-c@example.test',now()),('${tD}','text-d@example.test',now());
+  INSERT INTO public.company_members(company_id,user_id,display_name,role) VALUES('${company}','${tC}','Timing C','mover'),('${company}','${tD}','Timing D','mover');
+  INSERT INTO public.staff_profiles(company_id,user_id,phone) VALUES('${company}','${tC}','+14695550303'),('${company}','${tD}','+14695550304');`);
+ // Make the company's local hour H (a fixed-offset zone), so the checks do not depend on when they run.
+ const localHour=async H=>{const u=(await db.query("select extract(hour from now() at time zone 'UTC')::int h")).rows[0].h;let k=H-u;if(k>14)k-=24;if(k<-12)k+=24;
+  await db.exec(`UPDATE public.companies SET timezone='Etc/GMT${k>0?'-':'+'}${Math.abs(k)}' WHERE id='${company}'`);
+  return (await db.query("select (now() at time zone c.timezone) t,to_char(now() at time zone c.timezone,'YYYY-MM-DD') d,to_char((now() at time zone c.timezone)::date+1,'YYYY-MM-DD') tomorrow from public.companies c where c.id=$1",[company])).rows[0]};
+ const job=(id,name,date,time)=>db.query(`INSERT INTO public.jobs(id,company_id,customer_id,customer_name,move_date,arrival_time,pick_up_address,drop_off_address,move_type,status,crew_size,pricing_model,hourly_rate_cents,service_charge_cents,deposit_required_cents,quoted_total_cents) VALUES($1,$2,$3,$4,$5,$6,'1 A','2 B','residential','booked',2,'hourly',11000,12000,5000,34000)`,[id,company,customer,name,date,time]);
+ const due=async()=>(await db.query('select job_id,user_id,kind from public.due_crew_texts(200) where user_id in ($1,$2) order by (kind=$3) desc,kind,job_id',[tC,tD,'welcome'])).rows.map(x=>[x.job_id,x.user_id,x.kind]);
+ const logText=(job,user,kind)=>db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,arrival_time,body,status) SELECT j.company_id,j.id,$2,p.phone,$3,j.move_date,j.arrival_time,'test','queued' FROM public.jobs j JOIN public.staff_profiles p ON p.company_id=j.company_id AND p.user_id=$2 WHERE j.id=$1",[job,user,kind]);
+ const logWelcome=user=>db.query("INSERT INTO public.crew_texts(company_id,job_id,user_id,to_phone,kind,move_date,body,status) SELECT company_id,NULL,user_id,phone,'welcome',NULL,'test','queued' FROM public.staff_profiles WHERE company_id=$2 AND user_id=$1",[user,company]);
+ await db.query("select public.configure_email_schedule($1,'crew_text',true,'https://abc.supabase.co/functions/v1/movers-customer-email','https://x.test/')",[company]);
+ await asUser(tC,'select public.set_my_job_texts($1,true)',[company]);await asUser(tD,'select public.set_my_job_texts($1,true)',[company]);
+ await logWelcome(tC);await logWelcome(tD);
+ await test('Crew text timing: no job text once the report time has passed; a later job the same day still gets one',async()=>{
+  const now=await localHour(12);
+  const at=m=>new Date(now.t.getTime()+m*60000).toTimeString().slice(0,5); // local wall-clock time, m minutes from now
+  // Crew report 30 minutes before arrival: jPast arrives in 20 minutes (reported 10 minutes ago), jOk in 40 (reports in 10).
+  await job(jPast,'Past Report',now.d,at(20));await job(jOk,'Ok Report',now.d,at(40));
+  await db.exec(`INSERT INTO public.job_assignments VALUES('${company}','${jPast}','${tC}','Timing C'),('${company}','${jOk}','${tD}','Timing D')`);
+  assert.deepEqual(await due(),[[jOk,tD,'assignment']],'jPast: crew reported 10 minutes ago');
+  await logText(jOk,tD,'assignment');await logText(jPast,tC,'assignment');
+  await db.query('delete from public.job_assignments where job_id in ($1,$2)',[jPast,jOk]);
+  assert.deepEqual(await due(),[[jOk,tD,'removed']],'no "no longer on this job" text after the report time either');
+  await logText(jOk,tD,'removed');assert.deepEqual(await due(),[]);
+  await logText(jPast,tC,'removed'); // the later checks move the clock back to 7 AM, when jPast lies ahead again
+ });
+ await test('Crew text timing: 9 PM to 7 AM only jobs arriving before 9 AM are texted; the confirmation is never held',async()=>{
+  const night=await localHour(23);
+  await job(jEarly,'Early Job',night.tomorrow,'08:00');await job(jLate,'Late Job',night.tomorrow,'10:00');
+  await db.exec(`INSERT INTO public.job_assignments VALUES('${company}','${jEarly}','${tC}','Timing C'),('${company}','${jLate}','${tD}','Timing D')`);
+  assert.deepEqual(await due(),[[jEarly,tC,'assignment']],'jLate (arrival 10 AM) waits for the morning');
+  await logText(jEarly,tC,'assignment');
+  await asUser(tD,'select public.set_my_job_texts($1,false)',[company]);await asUser(tD,'select public.set_my_job_texts($1,true)',[company]);
+  assert.deepEqual(await due(),[[null,tD,'welcome']],'agreeing at night: confirmation right away');await logWelcome(tD);
+  const morning=await localHour(7);
+  await db.query('update public.jobs set move_date=$2 where id=$1',[jLate,morning.d]);
+  assert.deepEqual(await due(),[[jLate,tD,'assignment']],'7 AM: the held text goes out');
+  await db.exec(`UPDATE public.companies SET timezone='America/Chicago' WHERE id='${company}'`)});
+}
 console.log(checks.length+' database checks passed');await db.close();

@@ -102,7 +102,7 @@ export default function Customers({companyId}:{companyId:string}){
    <label>Search<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, phone, email or address"/></label>
    <p className="muted">{loading?'Searching…':query?`${total} match${total===1?'':'es'}`:`${total} customers`}{!loading&&total>PAGE?` · A to Z, showing ${page*PAGE+1}–${page*PAGE+rows.length}`:''}</p>
    {pager}
-   <div className="tablewrap"><table className="clickable"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Heard from</th><th>Moves</th><th>Last move</th></tr></thead><tbody>
+   <div className="tablewrap"><table className="clickable customerlist"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Heard from</th><th>Moves</th><th>Last move</th></tr></thead><tbody>
     {rows.map(c=><tr key={c.id} tabIndex={0} className={c.id===openId?'selected':''} onClick={()=>open(c)} onKeyDown={e=>{if(e.key==='Enter')open(c)}}>
      <td>{c.name}{c.archived_at&&<span className="badge badge-off tagbadge">Archived</span>}{c.tags.map(t=><span key={t} className={'badge tag-'+t+' tagbadge'}>{tagLabel(t)}</span>)}</td>
      <td>{formatPhone(c.phone)||'—'}{c.phone2&&<div className="muted">{formatPhone(c.phone2)}</div>}</td><td>{c.email||'—'}</td><td>{referralLabel(c.referral_source)}</td><td>{c.job_count}</td><td>{c.last_move_date??'—'}</td></tr>)}

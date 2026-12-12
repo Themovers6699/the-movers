@@ -658,3 +658,7 @@ nav>button.selected .navbadge{box-shadow:0 0 0 2px #304e62}
 /* Customers list pages (owner 2026-12-11) */
 .listpager label{flex-direction:row;align-items:center;gap:8px;margin:0;font-weight:600;color:#43667a}
 .listpager select{width:auto;padding:8px 10px}
+.customerlist td{font-size:15px;padding:13px 8px}
+.customerlist td:first-child{font-weight:600;color:#1a3041}
+.customerlist th{font-size:11px}
+.customerlist .muted{font-size:13px}

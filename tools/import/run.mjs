@@ -1,5 +1,6 @@
 // One-time import of the Square customer export and the old move-history spreadsheet.
 //   node tools/import/run.mjs --square <csv> [--square-old <csv>] --moves <xlsx> --out <folder> --dry-run
+//   (--skip-upcoming: leave out upcoming booked moves, keep their customers: for real data in the TESTING app)
 //   (--square-old: an export from the older Square account; same people are merged, see 2b)
 //   node tools/import/run.mjs --square <csv> --moves <xlsx> --out <folder> --commit      (needs DATABASE_URL)
 // --dry-run imports into a private in-memory copy of the database (all migrations) and writes the review report.
@@ -79,7 +80,7 @@ for(const r of oldRows){
 }
 
 // ---------------- 3. Moves ----------------
-const jobs=[],stops=[],notes=[];const DAYS=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+const jobs=[],stops=[],notes=[],skippedUpcoming=[];const DAYS=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 for(const r of moveRows){
  const ref={row:r._row,name:r.NAME,date:r.DATE};
  const date=excelDate(r.DATE);if(!date){review.noDate.push({...ref,phone:r.PHONE,notes:r.NOTES});continue}
@@ -100,6 +101,9 @@ for(const r of moveRows){
  if(!pu.ok)review.locationUnusual.push({...ref,date,column:'P/U',code:r['P/U']});if(!dov.ok)review.locationUnusual.push({...ref,date,column:'D/O',code:r['D/O']});
  const status=n.cancelled||/cancel/i.test(r.EMAIL??'')?'cancelled':date>TODAY?'booked':'completed';
  if(n.cancelCheck)review.cancelCheck.push({...ref,date,imported_as:status,notes:r.NOTES});
+ // --skip-upcoming (owner 2026-12-11, for loading real data into TESTING): the customer is kept, the upcoming booked
+ // move is not, so the testing app never sends real customers day-before reminders.
+ if(args['skip-upcoming']&&status==='booked'){skippedUpcoming.push({...ref,date});continue}
  const importNotes=[];
  let pricing;
  if(price.kind==='flat')pricing={pricing_model:'flat',crew_size:price.crew,hourly_rate_cents:null,flat_rate_cents:price.flat,service_charge_cents:0,quoted_total_cents:price.flat,deposit_required_cents:price.deposit};
@@ -171,7 +175,7 @@ function writeReview(result,mode){
   `   without phone or email (flagged "needs contact info"): ${customers.filter(c=>c.needs_contact_info).length}`,
   `   email marketing blocked (unsubscribed/bounced): ${customers.filter(c=>c.email_opt_out).length}`,
   `Move rows read: ${moveRows.length}   imported: ${jobs.length}   left out (no real date): ${review.noDate.length}`,
-  `   completed: ${jobs.filter(j=>j.status==='completed').length}   booked (future): ${jobs.filter(j=>j.status==='booked').length}   cancelled: ${jobs.filter(j=>j.status==='cancelled').length}`,
+  `   completed: ${jobs.filter(j=>j.status==='completed').length}   booked (future): ${jobs.filter(j=>j.status==='booked').length}${args['skip-upcoming']?`   upcoming moves left out (--skip-upcoming): ${skippedUpcoming.length}`:''}   cancelled: ${jobs.filter(j=>j.status==='cancelled').length}`,
   `   linked to a Square customer: ${jobs.length-review.newCustomersFromMoves.length}   new customers created from moves: ${review.newCustomersFromMoves.length}`,
   `   hourly prices: ${jobs.filter(j=>j.pricing_model==='hourly').length}   flat prices: ${jobs.filter(j=>j.pricing_model==='flat'&&!j.import_note?.startsWith('Price unknown')).length}   price unknown: ${review.priceUnknown.length}`,
   `   service types: ${Object.entries(jobs.reduce((a,j)=>(a[j.service_type]=(a[j.service_type]||0)+1,a),{})).map(([k,v])=>k+' '+v).join(', ')}   no truck: ${jobs.filter(j=>!j.truck_needed).length}`,

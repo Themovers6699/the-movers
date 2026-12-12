@@ -1,5 +1,6 @@
 // One-time import of the Square customer export and the old move-history spreadsheet.
-//   node tools/import/run.mjs --square <csv> --moves <xlsx> --out <folder> --dry-run
+//   node tools/import/run.mjs --square <csv> [--square-old <csv>] --moves <xlsx> --out <folder> --dry-run
+//   (--square-old: an export from the older Square account; same people are merged, see 2b)
 //   node tools/import/run.mjs --square <csv> --moves <xlsx> --out <folder> --commit      (needs DATABASE_URL)
 // --dry-run imports into a private in-memory copy of the database (all migrations) and writes the review report.
 // --commit imports into the database in DATABASE_URL in ONE transaction, tagged with an import batch id.
@@ -33,6 +34,46 @@ for(const r of squareRows){
   email_opt_out:['unsubscribed','bounced'].includes((r['Email Subscription Status']||'').toLowerCase()),
   square_history:{first_visit:r['First Visit']||null,last_visit:r['Last Visit']||null,transaction_count:Number(r['Transaction Count']||0),lifetime_spend_cents:dollarsToCents(r['Lifetime Spend'])??0,total_spend_cents:dollarsToCents(r['Total Spend'])??0,creation_source:r['Creation Source']||null},
   _phone:phone,_phone2:null,source:'square'};
+ c.name=[c.first_name,c.last_name].filter(Boolean).join(' ');
+ customers.push(c);index(c);
+}
+
+// ---------------- 2b. Customers from the OLD Square account (optional --square-old, owner 2026-12-11) ----------------
+// Same person = phone or email matches a current-account customer: ONE customer. Current details come first; a phone or
+// email only the old account has is added; visits and spend are added together. Not matched: a past customer like the
+// others. Owner 2026-12-11 (some are VIPs): old customers with NO phone and NO email are kept too; when exactly one
+// current-account customer has the same name, they are merged into that customer (listed in review file 12).
+// Old account IDs mean nothing in the current Square account, so they are kept in square_history only.
+const oldRows=args['square-old']?parseCsv(readFileSync(args['square-old'],'utf8')):[];
+const oldMerged=[];
+const nameKey=(a,b)=>[a,b].filter(Boolean).join(' ').trim().replace(/\s+/g,' ').toLowerCase();
+const byName=new Map();for(const c of customers)if(c.source==='square'&&!c.first_name.startsWith('Unnamed')){const k=nameKey(c.first_name,c.last_name);byName.set(k,byName.has(k)?null:c)}
+const earlier=(a,b)=>!a?b:!b?a:a<b?a:b,later=(a,b)=>!a?b:!b?a:a>b?a:b;
+for(const r of oldRows){
+ const first=r['First Name']||'',last=r['Last Name']||'';const sqId=r['Square Customer ID']||null;
+ const phone=usDigits(r['Phone Number']);const email=emailOrNull(r['Email Address']);
+ const optOut=['unsubscribed','bounced'].includes((r['Email Subscription Status']||'').toLowerCase());
+ const hist={first_visit:r['First Visit']||null,last_visit:r['Last Visit']||null,transaction_count:Number(r['Transaction Count']||0),
+  lifetime_spend_cents:dollarsToCents(r['Lifetime Spend'])??0,total_spend_cents:dollarsToCents(r['Total Spend']??r['Lifetime Spend'])??0};
+ const byP=phone?byPhone.get(phone):undefined,byE=email?byEmail.get(email):undefined;
+ const byN=!phone&&!email&&(first||last)?byName.get(nameKey(first,last))??undefined:undefined; // null = several current customers share the name
+ const m=[byP,byE].find(c=>c&&c.source==='square')??byN;
+ if(m){
+  const added=[];
+  if(phone&&phone!==m._phone&&phone!==m._phone2){if(!m._phone){m._phone=phone;m.phone=e164(phone)}else if(!m._phone2){m._phone2=phone;m.phone2=e164(phone)}if(!byPhone.has(phone))byPhone.set(phone,m);if(m._phone===phone||m._phone2===phone)added.push('phone')}
+  if(email&&!m.email){m.email=email;if(!byEmail.has(email))byEmail.set(email,m);added.push('email')}
+  if(optOut)m.email_opt_out=true;
+  const h=m.square_history;
+  h.first_visit=earlier(h.first_visit,hist.first_visit);h.last_visit=later(h.last_visit,hist.last_visit);
+  h.transaction_count+=hist.transaction_count;h.lifetime_spend_cents+=hist.lifetime_spend_cents;h.total_spend_cents+=hist.total_spend_cents;
+  (h.old_account_customer_ids??=[]).push(sqId);
+  oldMerged.push({matched_by:m===byP?'phone':m===byE?'email':'same name (no phone or email)',current_name:m.name,old_name:[first,last].filter(Boolean).join(' '),added_from_old:added.join(' + ')||'nothing new',old_visits:hist.transaction_count,old_spend:(hist.lifetime_spend_cents/100).toFixed(2)});
+  continue;
+ }
+ const unnamed=!first&&!last;
+ const c={id:randomUUID(),first_name:unnamed?`Unnamed (old Square ${String(sqId??'').slice(-6)})`:(first||last),last_name:unnamed?null:(first?last||null:null),
+  email,phone:e164(phone)??(r['Phone Number']?.replace(/^'/,'')||null),phone2:null,tags:new Set(),square_customer_id:null,email_opt_out:optOut,
+  square_history:{...hist,creation_source:r['Creation Source']||null,old_account_customer_ids:[sqId]},_phone:phone,_phone2:null,source:'square_old'};
  c.name=[c.first_name,c.last_name].filter(Boolean).join(' ');
  customers.push(c);index(c);
 }
@@ -120,11 +161,13 @@ function writeReview(result,mode){
  const csv=rows=>{if(!rows.length)return 'nothing to review\n';const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];const esc=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};return [cols.join(','),...rows.map(r=>cols.map(c=>esc(r[c])).join(','))].join('\n')+'\n'};
  const files={'1_moves_left_out_no_date.csv':review.noDate,'2_prices_unknown.csv':review.priceUnknown,'3_prices_unusual.csv':review.priceUnusual,'4_new_customers_from_moves.csv':review.newCustomersFromMoves,
   '5_possible_duplicate_customers.csv':review.possibleDuplicates,'6_times_not_understood.csv':review.timeUnusual,'7_location_codes_not_understood.csv':review.locationUnusual,'8_day_does_not_match_date.csv':review.dayMismatch,
-  '9_dates_far_in_future.csv':review.farFuture,'10_missing_addresses.csv':review.missingAddress,'11_cancellations_to_check.csv':review.cancelCheck};
+  '9_dates_far_in_future.csv':review.farFuture,'10_missing_addresses.csv':review.missingAddress,'11_cancellations_to_check.csv':review.cancelCheck,
+  ...(oldRows.length?{'12_old_square_account_merged.csv':oldMerged,'13_old_square_account_added_no_contact.csv':customers.filter(c=>c.source==='square_old'&&!c.phone&&!c.email).map(c=>({name:c.name,visits:c.square_history.transaction_count,spend:(c.square_history.lifetime_spend_cents/100).toFixed(2),last_visit:c.square_history.last_visit}))}:{})};
  for(const [f,rows] of Object.entries(files))writeFileSync(join(args.out,f),csv(rows));
  const sq=customers.filter(c=>c.source==='square');
  const summary=[`The Movers import ${mode} - ${new Date().toISOString()}`,`Import batch id: ${batch}`,'',
   `Square customers read: ${squareRows.length}   imported: ${sq.length}`,
+  ...(oldRows.length?[`Old Square account read: ${oldRows.length}   same person as a current customer (merged into one): ${oldMerged.length}   added as past customers: ${customers.filter(c=>c.source==='square_old').length}   (of those, no phone or email: ${customers.filter(c=>c.source==='square_old'&&!c.phone&&!c.email).length})`]:[]),
   `   without phone or email (flagged "needs contact info"): ${customers.filter(c=>c.needs_contact_info).length}`,
   `   email marketing blocked (unsubscribed/bounced): ${customers.filter(c=>c.email_opt_out).length}`,
   `Move rows read: ${moveRows.length}   imported: ${jobs.length}   left out (no real date): ${review.noDate.length}`,
@@ -135,7 +178,7 @@ function writeReview(result,mode){
   `Tags from notes: repeat ${customers.filter(c=>c.tags.includes('repeat')).length}, VIP ${customers.filter(c=>c.tags.includes('vip')).length}`,
   `Possible duplicate customers to review: ${review.possibleDuplicates.length}`,`Mixed cancel/redo notes to check: ${review.cancelCheck.length}`,'',
   'Database check after import:',JSON.stringify(result,null,1),'',
-  'Review files in this folder (open with Excel): 1_ ... 11_. Nothing in them is deleted; they list rows to check.'].join('\n');
+  'Review files in this folder (open with Excel): 1_ ... '+(oldRows.length?'13_':'11_')+'. Nothing in them is deleted; they list rows to check.'].join('\n');
  writeFileSync(join(args.out,'0_SUMMARY.txt'),summary+'\n');
  return summary;
 }
